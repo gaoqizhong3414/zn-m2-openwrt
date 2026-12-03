@@ -1,7 +1,7 @@
 name: PROBE libtool bootstrap
 
-# 快速实验：在 22.04 / 24.04 上裸跑 libtool 2.5.4 的 bootstrap，
-# 对比"依赖版本探测"是否正常，用于判断是不是 runner 镜像的问题。
+# 快速实验：对比 22.04 / 24.04 上 libtool 2.5.4 bootstrap 的依赖探测，
+# 并 dump OpenWrt make 环境里真正被导出的 PATH / SED / GREP。
 on:
   workflow_dispatch:
 
@@ -15,47 +15,55 @@ jobs:
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: 基础环境
-        run: |
-          echo "=== ${{ matrix.os }} ==="
-          cat /etc/os-release | grep PRETTY
-          echo "PATH=$PATH"
-          echo "--- 相关环境变量 ---"
-          env | grep -iE '^(SED|GREP|MAKE|SHELL|M4|LC_ALL|LANG)=' || echo "(无)"
-          echo "--- 工具是否存在 ---"
-          for t in sed make xz help2man makeinfo autoconf automake diff m4; do
-            printf '%-10s %s\n' "$t" "$(command -v $t || echo MISSING)"
-          done
-          echo "--- 版本 ---"
-          sed --version | head -1
-          make --version | head -1
-          xz --version | head -1
-
       - name: 装依赖
         run: |
           sudo apt-get -qq update
           sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
-            build-essential help2man texinfo xz-utils autoconf automake m4
+            build-essential help2man texinfo xz-utils autoconf automake m4 git
 
       - name: 裸跑 bootstrap（不接 OpenWrt）
         run: |
+          set +e
+          echo "=== ${{ matrix.os }} ==="
           cd /tmp
           curl -sL -o lt.tar.gz https://ftpmirror.gnu.org/libtool/libtool-2.5.4.tar.gz
           tar xzf lt.tar.gz
           cd libtool-2.5.4
-          echo "=== 版本探测的 sed 表达式是否产出正确结果 ==="
-          sh -c 'sed_get_version=`printf %s\n "# a
-          s|.*[v ]\{1,\}\([0-9]\{1,\}\.[.a-z0-9-]*\).*|\1|
-          :done
-          p
-          q" | sed "/^[	 ]*#.*$/d"`; echo "sed_get_version=[$sed_get_version]"; echo "autoconf (GNU Autoconf) 2.72" | sed -n "$sed_get_version"'
-          echo "=== 真正跑 bootstrap（只关心依赖检查阶段）==="
-          bash -x ./bootstrap --copy --force --skip-git --skip-po > /tmp/boot.log 2>&1 || true
-          echo "--- SED/GREP 探测结果 ---"
-          grep -nE "^\+ (SED|GREP|_G_path_prog|func_path_progs_result)=" /tmp/boot.log | head -20
-          echo "--- 有没有 not found / error ---"
-          grep -nE "not found|error:" /tmp/boot.log | head -20
-          echo "--- 末尾 25 行 ---"
-          tail -25 /tmp/boot.log
+          for t in sed make xz help2man makeinfo autoconf automake; do
+            printf '%-10s %s  |  ' "$t" "$(command -v $t || echo MISSING)"
+            $t --version 2>&1 | head -1
+          done
+          timeout 240 bash -x ./bootstrap --copy --force --skip-git --skip-po > /tmp/boot.log 2>&1
+          echo "bootstrap rc=$?"
+          echo "--- SED / GREP 探测结果 ---"
+          grep -nE "^\+ (SED|GREP)=" /tmp/boot.log
+          grep -nE "func_path_progs_result=" /tmp/boot.log | tail -4
+          echo "--- 关键行 ---"
+          grep -nE "not found|error:|Program " /tmp/boot.log | head -20
+          echo "--- 末尾 15 行 ---"
+          tail -15 /tmp/boot.log
+
+      - name: dump OpenWrt make 环境
+        run: |
+          set +e
+          cd /tmp
+          git clone --depth 1 -b 25.12-nss https://github.com/LiBwrt/LibWrt.git ow
+          cd ow
+          cat > dbg.mk <<'MAKEEOF'
+          include $(TOPDIR)/rules.mk
+          all:
+          	@echo "ENV_PATH=$$PATH"
+          	@echo "ENV_ORIG_PATH=$${ORIG_PATH}"
+          	@echo "ENV_SED=[$${SED}]"
+          	@echo "ENV_GREP=[$${GREP}]"
+          	@echo "ENV_MAKE=[$${MAKE}]"
+          	@echo "ENV_SHELL=[$${SHELL}]"
+          	@echo "ENV_STAGING=[$${STAGING_DIR_HOST}]"
+          MAKEEOF
+          echo "=== 顶层 make 环境 ==="
+          make -f dbg.mk TOPDIR=$PWD 2>&1 | tail -12
+          echo "=== 子目录 make 环境（tools/libtool）==="
+          cp dbg.mk tools/dbg.mk
+          make -C tools -f dbg.mk TOPDIR=$(cd .. && pwd) 2>&1 | tail -12
