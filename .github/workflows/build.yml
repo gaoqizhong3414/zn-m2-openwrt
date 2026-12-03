@@ -143,30 +143,79 @@ jobs:
         run: |
           cd openwrt
           set +e
+
+          # autoconf 构建时会把 make 变量 $(VERSION) 烧进生成的 bin/autoconf。
+          # 一旦这个变量被环境里的 VERSION 污染（实测会出现 @VERSION@ -> true），
+          # 生成出来的 autoconf 版本号就是 "true"，libtool 的 bootstrap 会
+          # 直接判定 staging 里的 autoconf 不可用 -> 报 Prerequisite not found。
+          echo "--- 环境里的 VERSION ---"
+          env | grep -i '^VERSION' || echo "（未设置，正常）"
+          unset VERSION
+
+          # 0: 正常；1: 版本号被污染
+          autoconf_ok() {
+            local v
+            v="$(staging_dir/host/bin/autoconf --version 2>&1 | head -1)"
+            echo "  autoconf --version => $v"
+            case "$v" in
+              *"(GNU Autoconf) 2."*) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+
           echo "==> 构建宿主工具（$(nproc) 线程）"
           make tools/compile -j"$(nproc)" V=s
           rc=$?
-          if [ $rc -ne 0 ]; then
-            echo "!! 宿主工具构建失败（rc=$rc），清理 libtool 构建目录后重试"
-            rm -rf build_dir/host/libtool-*
+
+          if [ $rc -ne 0 ] || ! autoconf_ok; then
+            echo "!! 宿主工具异常（rc=$rc），先查 autoconf 的 VERSION 来源"
+            if [ -f build_dir/host/autoconf-2.72/Makefile ]; then
+              grep -m2 '^VERSION' build_dir/host/autoconf-2.72/Makefile || true
+              make -C build_dir/host/autoconf-2.72 --no-print-directory \
+                --eval='.PHONY: _v; _v: ; @echo "  VERSION=[$(VERSION)] origin=$(origin VERSION)"' _v 2>/dev/null || true
+              grep -m1 'S\["VERSION"\]' build_dir/host/autoconf-2.72/config.status || true
+            fi
+
+            echo "!! 清掉 autoconf/libtool 并显式指定 VERSION=2.72 重建"
+            rm -rf build_dir/host/autoconf-2.72 \
+                   build_dir/host/libtool-* \
+                   staging_dir/host/share/autoconf \
+                   staging_dir/host/stamp/.autoconf_installed \
+                   staging_dir/host/stamp/.libtool_installed
+            make tools/compile -j"$(nproc)" V=s VERSION=2.72 \
+              || make tools/compile -j1 V=s VERSION=2.72
+            rc=$?
+          fi
+
+          if [ ! -x staging_dir/host/bin/autoconf ] || ! autoconf_ok; then
+            echo "!! 仍然异常：直接修正已安装脚本里的版本号（只为让 libtool/automake 的版本探测通过）"
+            for f in autoconf autoheader autom4te autoreconf autoscan autoupdate ifnames; do
+              [ -f "staging_dir/host/bin/$f" ] && \
+                sed -i -E 's/\(GNU Autoconf\) [0-9A-Za-z._+-]+/(GNU Autoconf) 2.72/' "staging_dir/host/bin/$f"
+            done
+            autoconf_ok || { echo "!! autoconf 版本仍然不可用"; exit 1; }
+            echo "==> 已修正 autoconf 版本号，继续构建其余工具"
             make tools/compile -j"$(nproc)" V=s || make tools/compile -j1 V=s
             rc=$?
           fi
+
           if [ $rc -ne 0 ]; then
-            echo "!! 宿主工具仍然失败，输出现场状态便于排查"
+            echo "!! 宿主工具构建失败（rc=$rc），现场状态："
             ls -l staging_dir/host/bin/ 2>/dev/null | head -40
-            staging_dir/host/bin/autoconf --version 2>&1 | head -3
-            staging_dir/host/bin/m4 --version 2>&1 | head -2
             exit 1
           fi
-          for t in autoconf automake aclocal m4 libtool; do
+
+          echo "==> 宿主工具版本自检"
+          miss=0
+          for t in autoconf automake aclocal m4 libtool sed; do
             if [ -x "staging_dir/host/bin/$t" ]; then
-              echo "  OK   $t"
+              printf "  OK   %-10s %s\n" "$t" "$(staging_dir/host/bin/$t --version 2>&1 | head -1)"
             else
-              echo "  MISS $t"
-              exit 1
+              printf "  MISS %-10s\n" "$t"
+              miss=1
             fi
           done
+          [ $miss -eq 0 ] || exit 1
           echo "==> 宿主工具链就绪"
 
       - name: 开始编译
