@@ -180,7 +180,21 @@ scripts/verify-config.sh         # 编译前自检，防止包名写错白等两
 files/                           # 直接叠加进固件的文件（主机名/时区/NTP/sysctl）
 ```
 
-## 十、免责
+## 十、已验证的构建
+
+第一版已编译通过并发布（走完整流水线，非本地手工编译）：
+
+| 项目 | 值 |
+| --- | --- |
+| Release | [`zn-m2-2026.12.04-7c3dc56-5`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.04-7c3dc56-5) |
+| 源码 commit | `7c3dc56`（LibWrt `25.12-nss`） |
+| 内核 | 6.12，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
+| factory.ubi | 39.9 MB |
+| sysupgrade.bin | 38.2 MB |
+
+复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 填 `7c3dc56`。
+
+## 十一、免责
 
 自编译固件、刷机均有变砖风险，请自行承担。作者不对任何数据丢失或硬件损坏负责。
 刷机前请确保有能力通过 U-Boot / TTL 救砖。
