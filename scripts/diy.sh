@@ -45,11 +45,27 @@ patch_kconf() {
 	fi
 }
 
+unset_kconf() {
+	local file="$1" sym="$2"
+	if grep -qs "^${sym}=" "${file}"; then
+		sed -i "s|^${sym}=.*|# ${sym} is not set|" "${file}"
+	else
+		echo "# ${sym} is not set" >>"${file}"
+	fi
+}
+
 for kc in "${SRC_DIR}"/target/linux/qualcommax/config-*; do
 	[ -f "${kc}" ] || continue
 	echo "==> 内核调优: $(basename "${kc}")"
 	patch_kconf "${kc}" CONFIG_TCP_CONG_BBR y
 	patch_kconf "${kc}" CONFIG_NET_SCH_FQ y
+	# 6.12 把「默认拥塞控制算法」做成了 choice（DEFAULT_CUBIC/DEFAULT_BBR/DEFAULT_RENO）。
+	# 只加 TCP_CONG_BBR=y 会让 DEFAULT_BBR 变成一个"新的可见选项"，而 choice 又没有
+	# 显式取值时，kconfig 在 CI（没有 tty）会尝试交互询问并因 EOF 直接失败：
+	#   scripts/kconfig/Makefile:85: syncconfig  Error 1
+	# 所以这里必须把 choice 明确指定成 BBR，并显式取消 generic 配置里的 cubic。
+	unset_kconf "${kc}" CONFIG_DEFAULT_CUBIC
+	patch_kconf "${kc}" CONFIG_DEFAULT_BBR y
 done
 
 # ------------------------------------------------------------

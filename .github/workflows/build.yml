@@ -222,7 +222,27 @@ jobs:
         run: |
           cd openwrt
           echo "==> $(nproc) 线程编译"
-          make -j"$(nproc)" || make -j1 V=s
+          # kconfig 遇到"新出现的 choice/符号"时会尝试交互询问，CI 没有 tty 会
+          # 读到 EOF 直接失败（syncconfig Error 1）。这里用默认值自动回答，
+          # 避免整轮编译因为一个配置提示白跑；真正的配置错误仍会在编译阶段暴露。
+          set +e
+          yes '' 2>/dev/null | make -j"$(nproc)" V=s
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "!! 并行编译失败（rc=$rc），改用单线程重试（会打印详细原因）"
+            yes '' 2>/dev/null | make -j1 V=s
+            rc=$?
+          fi
+
+          echo "==> 内核配置关键项自检"
+          KCONF=$(ls build_dir/target-*/linux-*/linux-*/.config 2>/dev/null | head -1)
+          if [ -n "${KCONF}" ]; then
+            echo "  ${KCONF}"
+            grep -E '^CONFIG_(TCP_CONG_BBR|DEFAULT_BBR|NET_SCH_FQ)=' "${KCONF}" || echo "  !! BBR/FQ 未生效"
+          else
+            echo "  !! 未找到内核 .config"
+          fi
+          exit $rc
 
       - name: 整理产物
         run: |
