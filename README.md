@@ -1,0 +1,186 @@
+# ZN-M2 OpenWrt 固件（兆能 M2 / IPQ6000 / 512MB）
+
+给**兆能 M2（ZN-M2，与和目 CMIOT AX18 同硬件）**定制的 OpenWrt 自动编译仓库：
+GitHub Actions 一键出固件，**满血 NSS 硬件加速、无 WiFi、无 USB、只带 5 个必需插件**。
+
+---
+
+## 一、这台硬件
+
+| 项目 | 参数 | 说明 |
+| --- | --- | --- |
+| SoC | Qualcomm **IPQ6000** | 4×Cortex-A53 @1.2GHz + 2×1.5GHz NSS 网络加速引擎 |
+| 内存 | **512MB** DDR3L | 原机 256MB，已改颗粒，需刷对应 CDT |
+| 闪存 | 128MB NAND | UBI 分区，双系统备份够用 |
+| 网口 | 1×WAN + 3×LAN 千兆 | QCA8075 PHY |
+| 无线 | WiFi6 2.4G/5G（ath11k） | **本固件不编译**，天线已拆，正好 |
+| USB | 3.0（PCB 预留，未补件） | **本固件不编译** |
+
+IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理，CPU 基本闲着的。
+所以固件的第一优先级是把 NSS 跑起来，而不是往里塞插件。
+
+---
+
+## 二、为什么这么选（设计取舍）
+
+### 源码：`LiBwrt/LibWrt` 分支 `25.12-nss`
+
+官方 OpenWrt 主干和 ImmortalWrt 主干**都没有 zn_m2 这个机型**（原厂机型适配一直在社区分支里）。
+这个树是目前唯一同时满足三个条件的：
+
+1. 有 `zn_m2` 机型支持（DTS + 校准数据 + NSS PPPoE offload）；
+2. 合入了 qosmio / JiaY-shi 的 **NSS 满血支持**，PPPoE、VLAN、桥接都能卸载到 NSS；
+3. 插件层直接用 **ImmortalWrt 的 luci / packages**，所以 homeproxy 这类插件是原生的。
+
+> ⚠️ 该分支是滚动更新的开发分支（跟 OpenWrt 25.12）。**固件用稳了之后，请把当时的 commit 号
+> 记下来**，以后要复现同一版固件，在手动触发时填进 `source_commit` 即可，不受上游更新影响。
+
+### 关掉的东西（都是有意为之）
+
+| 关掉的 | 原因 |
+| --- | --- |
+| ath11k 驱动 + 固件 + hostapd/wpad | 天线已拆，无线无意义。省约 3MB flash、几十 MB 内存，**温度低 8~10℃** |
+| kmod-usb* / 存储相关 | 硬件没补件，编了也用不上 |
+| attendedsysupgrade / wol / automount / e2fsprogs / f2fs-tools | 自编译固件用不上，纯占空间 |
+
+### 保留的 5 个插件
+
+| 插件 | 用途 |
+| --- | --- |
+| **homeproxy** | 透明代理，sing-box 内核，ImmortalWrt 官方维护，比 OpenClash 轻得多 |
+| **Zerotier** | 异地组网 / 外网回家里，不依赖公网 IP |
+| **Lucky** | DDNS + 端口转发 + 反代 + 证书，家庭宽带的刚需 |
+| **UPnP** | 游戏机 / BT / PT 自动开端口（miniupnpd-nftables） |
+| **CPU 频率调节** | 看温度、调 governor（默认 `schedutil` 就够，追求极限可设 `performance`） |
+
+> 25.12 起 OpenWrt 用 **apk** 而不是 opkg：命令行装包是 `apk add xxx`，LuCI 里是"软件包"页面。
+
+---
+
+## 三、固件里都有什么
+
+- 内核 **6.12**，`squashfs + ubifs`（后台升级可保留配置，且能一键恢复出厂）
+- **NSS 加速**：`kmod-qca-nss-dp / drv / ecm / drv-pppoe` + `nss-firmware-ipq60xx`
+- 网络：firewall4(nftables)、dnsmasq、odhcpd/odhcp6c、**ppp + ppp-mod-pppoe**（拨号必备）
+- 调优：**BBR + fq**（编译期打开内核选项，不依赖第三方 kmod 包）、`nf_conntrack_max=65536`、`tcp_fastopen=3`
+- 界面：LuCI（bootstrap 主题）+ **简体中文**，时区自动 `Asia/Shanghai`，NTP 走阿里/国内源
+- 默认管理地址 `192.168.1.1`，用户名 `root`，**无密码**
+
+---
+
+## 四、编译
+
+### 方式 A：GitHub Actions（推荐）
+
+1. 把本仓库推到你的 GitHub（公开仓库 Actions 免费，私有仓库也会消耗额度）；
+2. `Actions` → `Build ZN-M2 Firmware` → `Run workflow`；
+3. 等 1.5~2.5 小时（首次无缓存最慢），产物在 **Releases** 里，Artifact 里也留 15 天。
+
+触发方式有三种：手动、每周一 03:00 定时、以及改动 `configs/ scripts/ files/` 后 push。
+
+**想要可复现的固件**：第一次成功后，把 Release 说明里的 commit 号抄下来，以后手动触发时填进
+`source_commit`，就永远编译出同一版。
+
+### 方式 B：本地编译（Linux）
+
+```bash
+git clone -b 25.12-nss --depth 1 https://github.com/LiBwrt/LibWrt.git openwrt
+cd openwrt
+bash /path/to/this/repo/scripts/diy.sh .          # 追加 lucky 源 + 覆盖层 + 内核调优
+./scripts/feeds update -a && ./scripts/feeds install -a
+cp /path/to/this/repo/configs/zn-m2-512m.config .config
+make defconfig
+bash /path/to/this/repo/scripts/verify-config.sh .config
+make download -j$(nproc)
+make -j$(nproc)
+```
+
+依赖包装不全的话参照 Ubuntu 官方文档；建议 ≥4 核 / ≥8GB 内存 / ≥30GB 空闲磁盘。
+
+---
+
+## 五、刷机（**先看完再动手**）
+
+### 前置条件
+
+1. 已刷入社区 **U-Boot**（`uboot-cmiot-ax18.bin`，写 `mtd13`），能进 192.168.1.1 的网页恢复界面；
+2. 512MB 内存**必须**已刷对应 CDT，否则系统只认 256MB：
+
+```sh
+mtd write cdt-AX18_AX18_512M.bin /dev/mtd10
+mtd write cdt-AX18_AX18_512M.bin /dev/mtd11
+```
+
+> 没刷 CDT 就刷 512M 的固件不会变砖（内存大小由 bootloader 决定，不由固件决定），
+> 但你会一直看到 256MB。
+
+### 刷固件
+
+| 场景 | 用哪个文件 | 怎么刷 |
+| --- | --- | --- |
+| 首次刷入 / 变砖恢复 | `*zn_m2*squashfs-factory.ubi` | 断电，按住 reset 上电进 U-Boot 网页（192.168.1.1），上传后刷写 |
+| 日常升级 | `*zn_m2*squashfs-sysupgrade.bin` | 后台「系统 → 备份/升级」，**勾选保留配置** |
+
+刷完默认 `192.168.1.1`，root 无密码。**升级前务必在后台导出一份配置备份。**
+
+---
+
+## 六、首次设置（照着点一遍）
+
+1. **改密码**：系统 → 管理权；
+2. **拨号**：网络 → 接口 → `WAN` → 协议选 `PPPoE`，填宽带账号密码（MTU 保持默认 1492）；
+3. **IPv6**：`WAN6` 保持 DHCPv6 客户端；`LAN` → DHCP 服务器 → IPv6 设置里 RA 选「服务器模式」；
+4. **homeproxy**：导入订阅 → 选节点 → 启动；DNS 模式建议 `sing-box` 自带（不劫持 dnsmasq）；
+5. **Zerotier**：填入 Network ID，等状态变 `ONLINE`；
+6. **Lucky**：默认监听 `16601`，进去配 DDNS / 反代 / 证书；
+7. **UPnP**：服务 → UPnP → 启用，下行/上行接口选 `WAN`；
+8. **CPU 频率**：系统 → CPU 频率调节，governor 选 `schedutil`（省电凉快）或 `performance`（满血）。
+
+---
+
+## 七、性能与稳定性
+
+- **确认 NSS 生效**：`lsmod | grep qca_nss`，能看到 `qca_nss_dp / qca_nss_drv / ecm` 即正常；
+  跑满千兆时 `top` 里 CPU 占用应该很低（个位数），高了说明没卸载成功。
+- **温度**：无 WiFi 版本满载一般 50~60℃；夏天弱电箱里超过 75℃ 建议加个小风扇。
+- **不要装**：docker、adguardhome、mwan3、多拨插件 —— 512MB 内存 + 128MB flash 玩这些只会变卡变不稳。
+- **备份**：每周或每次改配置后「系统 → 备份/升级 → 生成备份」，出问题 3 分钟回滚。
+- **升级策略**：只跟 Release，不追每天的定时构建；升级前看一眼 Release 里的 commit 说明。
+
+---
+
+## 八、常见问题
+
+**Q：系统信息里内存只有 256MB？**
+CDT 没刷或刷错容量。重新写 `cdt-AX18_AX18_512M.bin` 到 `mtd10`/`mtd11` 后重启。
+
+**Q：WAN 拨号一直失败？**
+`系统日志` 里看 `pppd` 报错：账号密码错、光猫桥接没做、或者 VLAN 需要（部分地区 PPPoE 带 VLAN ID，
+在网络 → 接口 → WAN → 物理设置里设 802.1q）。
+
+**Q：homeproxy 起不来？**
+99% 是系统时间不对导致证书/订阅校验失败。看「状态 → 概览」时间，不对就 `ntpd -q -p ntp.aliyun.com` 手动同步。
+
+**Q：想装别的插件？**
+先试 `apk add xxx`（官方源）。要长期内置的，改 `configs/zn-m2-512m.config` 加 `CONFIG_PACKAGE_xxx=y` 重新编译，
+`scripts/verify-config.sh` 会告诉你包名写错没有。
+
+**Q：能恢复 WiFi 吗？**
+技术上可以（删掉 config 里关 ath11k/wpad 的那几行），但天线已经拆了，没意义。
+
+---
+
+## 九、目录结构
+
+```
+.github/workflows/build.yml      # 编译流水线（克隆源码 → feeds → 校验 → 编译 → 发布）
+configs/zn-m2-512m.config        # 配置种子（改这里就是改固件）
+scripts/diy.sh                   # 构建前处理：追加 lucky 源、叠加文件、内核开 BBR
+scripts/verify-config.sh         # 编译前自检，防止包名写错白等两小时
+files/                           # 直接叠加进固件的文件（主机名/时区/NTP/sysctl）
+```
+
+## 十、免责
+
+自编译固件、刷机均有变砖风险，请自行承担。作者不对任何数据丢失或硬件损坏负责。
+刷机前请确保有能力通过 U-Boot / TTL 救砖。

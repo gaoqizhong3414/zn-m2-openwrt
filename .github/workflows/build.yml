@@ -1,0 +1,227 @@
+name: Build ZN-M2 Firmware
+
+# 触发方式：
+#   1) 手动：Actions → Build ZN-M2 Firmware → Run workflow
+#   2) 每周一 03:00 (UTC+8) 自动编译一版，方便跟上游修 bug
+#   3) 改动了 configs/ scripts/ files/ 后 push 自动编译
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: '锁定源码 commit（留空则跟随分支最新；固件稳定后建议填上，保证可复现）'
+        required: false
+        default: ''
+      create_release:
+        description: '构建成功后发布到 Releases'
+        type: boolean
+        default: true
+  schedule:
+    - cron: '0 19 * * 0'
+  push:
+    branches: [main]
+    paths:
+      - 'configs/**'
+      - 'scripts/**'
+      - 'files/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-zn-m2
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  # 源码：LibWrt（LiBwrt）—— 目前唯一同时满足
+  #   IPQ6000 满血 NSS 加速 + zn_m2 机型支持 + 在维护
+  # 且插件基于 immortalwrt 的 luci/packages
+  SOURCE_REPO: https://github.com/LiBwrt/LibWrt.git
+  SOURCE_BRANCH: 25.12-nss
+  SOURCE_COMMIT: ${{ inputs.source_commit }}
+  CONFIG_FILE: configs/zn-m2-512m.config
+  DEVICE_PREFIX: qualcommax/ipq60xx
+
+jobs:
+  build:
+    name: Build (zn_m2 / ${{ github.ref_name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+
+    steps:
+      - name: 解析构建参数
+        run: |
+          echo "FILE_DATE=$(date +%Y.%m.%d)" >> "$GITHUB_ENV"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "RELEASE=${{ inputs.create_release }}" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE=true" >> "$GITHUB_ENV"
+          fi
+          echo "=============================================="
+          echo "源码:   ${SOURCE_REPO} (${SOURCE_BRANCH})"
+          echo "配置:   ${CONFIG_FILE}"
+          echo "发布:   RELEASE"
+          echo "=============================================="
+
+      - name: 释放磁盘空间
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          temp-reserve-mb: 512
+          swap-size-mb: 2048
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 安装编译依赖
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential gcc-multilib g++-multilib libc6-dev-i386 \
+            autoconf automake autopoint binutils bison bzip2 ccache cmake cpio \
+            curl device-tree-compiler flex gawk gettext git gperf haveged \
+            help2man intltool libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev \
+            libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool rsync scons squashfs-tools \
+            subversion swig texinfo unzip wget zlib1g-dev zstd pkg-config \
+            python3 python3-dev python3-setuptools python3-pyelftools \
+            qemu-utils patch quilt lrzsz p7zip-full genisoimage
+          # 非关键工具，缺了也不影响编译
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc fastjar msmtp ninja-build uglifyjs upx-ucl xmlto xxd || true
+          df -hT /
+
+      - name: 克隆源码
+        run: |
+          set -e
+          git clone --depth 1 -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt
+          cd openwrt
+          if [ -n "${SOURCE_COMMIT}" ]; then
+            echo "==> 锁定到 commit ${SOURCE_COMMIT}"
+            git fetch --depth 1 origin "${SOURCE_COMMIT}"
+            git checkout --detach FETCH_HEAD
+          fi
+          echo "SRC_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "SRC_MSG=$(git log -1 --pretty=%s | tr -d '\n')" >> "$GITHUB_ENV"
+          echo "KERNEL_VER=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/qualcommax/Makefile)" >> "$GITHUB_ENV"
+
+      - name: 应用自定义 feeds 与文件
+        run: bash scripts/diy.sh openwrt
+
+      - name: 更新 feeds
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 生成并校验配置
+        run: |
+          cd openwrt
+          cp "../${CONFIG_FILE}" .config
+          make defconfig
+          bash ../scripts/verify-config.sh .config
+          echo "==> 关键选项"
+          grep -E '^CONFIG_(TARGET_PROFILE|TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_zn_m2|PACKAGE_luci-app-(homeproxy|zerotier|lucky|upnp|cpufreq))=' .config
+
+      - name: 缓存 ccache（加速后续编译）
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ccache
+            openwrt/.ccache
+          key: ccache-${{ env.SOURCE_BRANCH }}-${{ env.SRC_SHA }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ env.SOURCE_BRANCH }}-${{ env.SRC_SHA }}-
+            ccache-${{ env.SOURCE_BRANCH }}-
+
+      - name: 预下载依赖
+        run: |
+          cd openwrt
+          make download -j8 || make download -j1 V=s
+          # 清理下载失败的 0 字节文件，避免编译时卡住
+          find dl -size -1024c -type f -exec ls -l {} \; -exec rm -f {} \; || true
+
+      - name: 开始编译
+        run: |
+          cd openwrt
+          echo "==> $(nproc) 线程编译"
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: 整理产物
+        run: |
+          set -e
+          cd openwrt
+          OUT="${GITHUB_WORKSPACE}/out"
+          mkdir -p "$OUT"
+          BIN="bin/targets/${DEVICE_PREFIX}"
+          ls -lh "$BIN"
+          cp "$BIN"/*zn_m2*factory.ubi "$OUT"/
+          cp "$BIN"/*zn_m2*sysupgrade.bin "$OUT"/
+          cp "$BIN"/sha256sums "$OUT"/ 2>/dev/null || true
+          cp .config "$OUT"/build.config
+          ( cd "$OUT" && sha256sum ./* > SHA256SUMS.txt )
+          echo "FIRMWARE_SIZE=$(du -sh "$OUT" | cut -f1)" >> "$GITHUB_ENV"
+
+      - name: 生成构建摘要
+        run: |
+          {
+            echo "## ZN-M2 固件构建完成"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| 源码 | \`${SOURCE_REPO}\` @ \`${SOURCE_BRANCH}\` |"
+            echo "| commit | \`${SRC_SHA}\` ${SRC_MSG} |"
+            echo "| 内核 | ${KERNEL_VER} |"
+            echo "| 机型 | zn_m2 (ZN M2 / 兆能 M2, IPQ6000) |"
+            echo "| 产物大小 | ${FIRMWARE_SIZE} |"
+            echo "| 构建日期 | ${FILE_DATE} |"
+            echo ""
+            echo "首次刷机用 \`factory.ubi\`（U-Boot 网页刷入），日常升级用 \`sysupgrade.bin\`。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zn-m2-${{ env.FILE_DATE }}-${{ env.SRC_SHA }}
+          path: out/*
+          retention-days: 15
+
+      - name: 发布到 Releases
+        if: env.RELEASE == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zn-m2-${{ env.FILE_DATE }}-${{ env.SRC_SHA }}-${{ github.run_number }}
+          name: ZN-M2 ${{ env.FILE_DATE }} (${{ env.SRC_SHA }})
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: out/*
+          body: |
+            ## ZN-M2 / 兆能 M2 固件（IPQ6000 · 4×A53 · 512MB RAM）
+
+            源码：`${{ env.SOURCE_REPO }}` @ `${{ env.SOURCE_BRANCH }}`
+            commit：`${{ env.SRC_SHA }}` — ${{ env.SRC_MSG }}
+            内核：${{ env.KERNEL_VER }}　构建时间：${{ env.FILE_DATE }}
+
+            ### 包含内容
+            - 满血 **NSS 硬件加速**（ecm/pppoe offload，千兆拨号不占 CPU）
+            - **无 WiFi / 无 USB** 驱动，纯有线路由
+            - 插件：homeproxy（sing-box）、Zerotier、Lucky、UPnP、CPU 频率调节
+            - 默认中文界面、时区自动设为 Asia/Shanghai、BBR 已启用
+
+            ### 刷机
+            | 场景 | 文件 |
+            | --- | --- |
+            | 首次刷入 / 恢复 | `*zn_m2*factory.ubi`（U-Boot 网页 192.168.1.1 上传） |
+            | 后台升级 | `*zn_m2*sysupgrade.bin`（系统 → 备份/升级，可保留配置） |
+
+            > 512MB 内存改装机：必须已刷入对应容量的 CDT（`cdt-AX18_AX18_512M.bin`），
+            > 否则系统只能识别 256MB。
+
+            校验：`SHA256SUMS.txt`

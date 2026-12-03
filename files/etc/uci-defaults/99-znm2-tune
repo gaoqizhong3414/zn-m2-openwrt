@@ -1,0 +1,43 @@
+#!/bin/sh
+# 首次启动自动执行一次（uci-defaults 机制），之后自动删除。
+# 作用：把固件调整成"家里主路由"的默认状态。
+
+# ---------- 主机名 / 时区 / 时间同步 ----------
+# 时间对不上会导致 homeproxy / lucky 的 TLS 证书校验失败，所以 NTP 必须配好
+uci -q batch <<-EOF
+	set system.@system[0].hostname='ZN-M2'
+	set system.@system[0].timezone='CST-8'
+	set system.@system[0].zonename='Asia/Shanghai'
+	delete system.ntp.server
+	add_list system.ntp.server='ntp.aliyun.com'
+	add_list system.ntp.server='cn.pool.ntp.org'
+	add_list system.ntp.server='time.cloudflare.com'
+	commit system
+EOF
+
+# ---------- 网络内核参数调优 ----------
+# BBR：高丢包/高延迟下比 cubic 吞吐更好，千兆家宽跑满更稳
+modprobe tcp_bbr 2>/dev/null || true
+[ -d /etc/modules.d ] && echo "tcp_bbr" >/etc/modules.d/99-tcp-bbr
+
+add_sysctl() {
+	# 幂等：已经写过就不重复追加
+	grep -qs "^$1" /etc/sysctl.conf || echo "$1" >>/etc/sysctl.conf
+}
+
+add_sysctl "net.core.default_qdisc=fq"
+add_sysctl "net.ipv4.tcp_congestion_control=bbr"
+add_sysctl "net.ipv4.tcp_fastopen=3"
+add_sysctl "net.core.somaxconn=1024"
+# 512MB 内存，连接数上限给足（BT / PT / 多设备同时在线）
+add_sysctl "net.netfilter.nf_conntrack_max=65536"
+
+sysctl -p >/dev/null 2>&1 || true
+
+# ---------- 关闭不需要的服务，省内存 ----------
+# 去掉 WiFi 后 wireless 相关服务无事可做
+for svc in wpad hostapd; do
+	[ -f "/etc/init.d/${svc}" ] && /etc/init.d/${svc} disable 2>/dev/null
+done
+
+exit 0
