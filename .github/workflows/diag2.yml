@@ -93,6 +93,11 @@ jobs:
                  "\t\t$(STAGING_DIR_HOST)/bin/autoconf --version >> /tmp/acver.txt 2>&1 || echo FAILED >> /tmp/acver.txt; \\\n"
                  "\t\t$(STAGING_DIR_HOST)/bin/autom4te --version >> /tmp/acver.txt 2>&1 || echo AUTOM4TE_FAILED >> /tmp/acver.txt; \\\n"
                  "\t\tenv | sort > /tmp/lt_env.txt; \\\n"
+                 "\t\techo \"SED=[$SED] GREP=[$GREP]\" >> /tmp/acver.txt; \\\n"
+                 "\t\tcommand -v sed >> /tmp/acver.txt 2>&1; \\\n"
+                 "\t\t$(STAGING_DIR_HOST)/bin/sed --version >> /tmp/acver.txt 2>&1 || echo SED_FAILED >> /tmp/acver.txt; \\\n"
+                 "\t\techo xyz | $(STAGING_DIR_HOST)/bin/sed '/^xyz$/d' >> /tmp/acver.txt 2>&1; echo \"sed_rc_follows\" >> /tmp/acver.txt; \\\n"
+                 "\t\t$(STAGING_DIR_HOST)/bin/sed -n '/^[	 ]*#.*$/d; p' /etc/hostname >> /tmp/acver.txt 2>&1; \\\n"
                  "\t\tset -x; \\\n"
                  "\t\t$(AM_TOOL_PATHS) \\\n\t\t./bootstrap")
           if old not in s:
@@ -101,14 +106,12 @@ jobs:
           print('探针已注入')
           PYEOF
           set +e
-          make tools/libtool/compile -j4 V=s > /tmp/b.log 2>&1
+          make tools/compile -j4 V=s > /tmp/b.log 2>&1
           echo "make rc=$?"
-          echo "=== autoconf / autom4te --version 输出 ==="
+          echo "=== autoconf / autom4te / sed --version 输出 ==="
           cat /tmp/acver.txt
-          echo "=== staging_dir/host/bin 顶 15 行 ==="
-          head -15 /tmp/acls.txt
-          echo "=== autoconf 脚本头 3 行 ==="
-          sed -n '4,9p' /tmp/acls.txt
+          echo "=== staging_dir/host/bin 内容 ==="
+          ls -l staging_dir/host/bin/ | head -60
           echo "=== bootstrap 结果 ==="
           grep -nE "bootstrap: (Done|error|warning)|Prerequisite|Program " /tmp/b.log | tail -20
           echo "=== 关键环境变量 ==="
