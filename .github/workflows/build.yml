@@ -17,13 +17,14 @@ on:
         default: true
   schedule:
     - cron: '0 19 * * 0'
-  push:
-    branches: [main]
-    paths:
-      - 'configs/**'
-      - 'scripts/**'
-      - 'files/**'
-      - '.github/workflows/**'
+  # 临时关闭 push 触发（避免诊断提交也启动完整构建），排查结束后恢复
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - 'configs/**'
+  #     - 'scripts/**'
+  #     - 'files/**'
+  #     - '.github/workflows/**'
 
 permissions:
   contents: write
