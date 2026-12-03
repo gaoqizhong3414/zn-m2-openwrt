@@ -17,14 +17,13 @@ on:
         default: true
   schedule:
     - cron: '0 19 * * 0'
-  # 临时关闭 push 触发（避免诊断提交也启动完整构建），排查结束后恢复
-  # push:
-  #   branches: [main]
-  #   paths:
-  #     - 'configs/**'
-  #     - 'scripts/**'
-  #     - 'files/**'
-  #     - '.github/workflows/**'
+  push:
+    branches: [main]
+    paths:
+      - 'configs/**'
+      - 'scripts/**'
+      - 'files/**'
+      - '.github/workflows/**'
 
 permissions:
   contents: write
@@ -47,7 +46,9 @@ env:
 jobs:
   build:
     name: Build (zn_m2 / ${{ github.ref_name }})
-    runs-on: ubuntu-24.04
+    # 跟随 LibWrt 社区 CI 的验证过的运行环境（22.04）。
+    # 24.04 上这套源码的宿主工具引导阶段会偶发 libtool bootstrap 失败。
+    runs-on: ubuntu-22.04
     timeout-minutes: 350
 
     steps:
@@ -62,7 +63,6 @@ jobs:
           echo "=============================================="
           echo "源码:   ${SOURCE_REPO} (${SOURCE_BRANCH})"
           echo "配置:   ${CONFIG_FILE}"
-          echo "发布:   RELEASE"
           echo "=============================================="
 
       - name: 释放磁盘空间
@@ -86,7 +86,7 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential gcc-multilib g++-multilib libc6-dev-i386 \
-            autoconf automake autopoint binutils bison bzip2 ccache cmake cpio \
+            autoconf automake autopoint binutils bison bzip2 cmake cpio \
             curl device-tree-compiler flex gawk gettext git gperf haveged \
             help2man intltool libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev \
             libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
@@ -131,42 +131,43 @@ jobs:
           echo "==> 关键选项"
           grep -E '^CONFIG_(TARGET_PROFILE|TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_zn_m2|PACKAGE_luci-app-(homeproxy|zerotier|lucky|upnp|cpufreq))=' .config
 
-      - name: 缓存 ccache（加速后续编译）
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.ccache
-            openwrt/.ccache
-          key: ccache-${{ env.SOURCE_BRANCH }}-${{ env.SRC_SHA }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ env.SOURCE_BRANCH }}-${{ env.SRC_SHA }}-
-            ccache-${{ env.SOURCE_BRANCH }}-
-
       - name: 预下载依赖
         run: |
           cd openwrt
           make download -j8 || make download -j1 V=s
-          # 清理下载失败的 0 字节文件，避免编译时卡住
-          find dl -size -1024c -type f -exec ls -l {} \; -exec rm -f {} \; || true
+          # 只清理 0 字节的失败文件；不要碰 dl 下的其他内容
+          # （dl/gnulib 是 git 仓库，删小文件会把它弄坏）
+          find dl -type f -size 0 -delete 2>/dev/null || true
 
-      - name: 宿主工具串行构建
+      - name: 宿主工具链
         run: |
-          # 必须串行！并行时 tools/autoconf、tools/automake、tools/libtool 之间的
-          # 依赖顺序会被打乱，libtool 的 bootstrap 找不到 staging_dir/host/bin/autoconf
-          # 直接报 "Prerequisite ... autoconf not found"（第 1 次构建就是这么挂的）
           cd openwrt
-          echo "==> 串行构建宿主工具（约 10 分钟）"
-          make tools/compile -j1 V=s
-          echo "==> 校验宿主工具链"
+          set +e
+          echo "==> 构建宿主工具（$(nproc) 线程）"
+          make tools/compile -j"$(nproc)" V=s
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "!! 宿主工具构建失败（rc=$rc），清理 libtool 构建目录后重试"
+            rm -rf build_dir/host/libtool-*
+            make tools/compile -j"$(nproc)" V=s || make tools/compile -j1 V=s
+            rc=$?
+          fi
+          if [ $rc -ne 0 ]; then
+            echo "!! 宿主工具仍然失败，输出现场状态便于排查"
+            ls -l staging_dir/host/bin/ 2>/dev/null | head -40
+            staging_dir/host/bin/autoconf --version 2>&1 | head -3
+            staging_dir/host/bin/m4 --version 2>&1 | head -2
+            exit 1
+          fi
           for t in autoconf automake aclocal m4 libtool; do
             if [ -x "staging_dir/host/bin/$t" ]; then
               echo "  OK   $t"
             else
               echo "  MISS $t"
-              MISSING=1
+              exit 1
             fi
           done
-          [ -z "$MISSING" ] || { echo "宿主工具缺失，中止构建"; exit 1; }
+          echo "==> 宿主工具链就绪"
 
       - name: 开始编译
         run: |
