@@ -55,6 +55,14 @@ section() {
 # 用 /proc/uptime 取高精度时间（busybox date 不支持 %N）
 now() { cut -d' ' -f1 /proc/uptime; }
 elapsed() { awk -v a="$1" -v b="$2" 'BEGIN{ d=b-a; if(d<0) d=0; printf "%.3f", d }'; }
+# 取内存 MB（本机 busybox free 不认 -m，直接给 KB，这里统一走 /proc/meminfo）
+mem_mb() {
+	awk -v k="$1" '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{
+		if (k=="total") printf "%d", t/1024;
+		else if (k=="avail") printf "%d", a/1024;
+		else printf "%d", (t-a)/1024;
+	}' /proc/meminfo
+}
 
 collect_system() {
 	section "系统信息"
@@ -64,11 +72,11 @@ collect_system() {
 	log "运行时间    : $(awk '{printf "%d天 %d小时 %d分\n", int($1/86400), int(($1%86400)/3600), int(($1%3600)/60)}' /proc/uptime)"
 	log "CPU         : $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
 	log "CPU 核心数  : $(grep -c '^processor' /proc/cpuinfo)"
-	log "内存        : $(free -m | awk '/^Mem:/{printf "总%sMB / 已用%sMB / 空闲%sMB / 缓存%sMB", $2,$3,$4,$6}')"
+	log "内存        : 总$(mem_mb total)MB / 已用$(mem_mb used)MB / 可用$(mem_mb avail)MB"
 	log "Load average: $(cut -d' ' -f1-3 /proc/loadavg)"
 	_t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
 	[ -n "${_t}" ] && log "CPU 温度    : $((_t/1000)) ℃" || log "CPU 温度    : 不可读"
-	log "Swap        : $(free -m | awk '/^Swap:/{printf "%sMB", $2}')"
+	log "Swap        : $(awk '/^SwapTotal:/{printf "%d", $2/1024}' /proc/meminfo)MB"
 }
 
 collect_firmware() {
@@ -129,7 +137,7 @@ cpu_bench() {
 	wait
 	_t1=$(now)
 	_multi=$(elapsed "${_t0}" "${_t1}")
-	log "${_cores} 核并行同样负载 : ${_multi}s（理想值约 ${_single}s / ${_cores}）"
+	log "${_cores} 核并行同样负载 : ${_multi}s（与单核 ${_single}s 接近即为 4 核全在跑）"
 }
 
 mem_bench() {
@@ -171,7 +179,7 @@ soak() {
 	_err0=$(dmesg 2>/dev/null | grep -ciE 'oom|out of memory|segfault|bug:|call trace' || true)
 	_samples=0
 	while [ "$(date +%s)" -lt "${_end}" ]; do
-		_used=$(free -m | awk '/^Mem:/{print $3}')
+		_used=$(mem_mb used)
 		[ -z "${_first_mem}" ] && _first_mem="${_used}"
 		_last_mem="${_used}"
 		_load=$(cut -d' ' -f1 /proc/loadavg)
