@@ -177,7 +177,39 @@ znm2-selftest report     # 查看最近一次报告（/tmp/znm2-selftest/）
 - `quick` 会打印 CPU 单核/多核运算耗时、tmpfs 写入速度、网关与公网延迟、DNS 耗时，
   并核对 Argon 主题、BBR/fq、NSS 模块和钉住的三个插件版本；
 - `soak` 默认 30 分钟，每 10 秒采样一次，结束后给出内存是否持续增长、有无 OOM/内核异常；
-- 报告在 `/tmp/znm2-selftest/`，重启即清空，想长期留存请 `scp` 出来。
+- 报告在 `/tmp/znm2-selftest/`，重启即清空，想长期留存请拷出来。
+
+具体操作（SSH 默认 `192.168.1.1`，用户 `root`）：
+
+```sh
+ssh root@192.168.1.1
+
+znm2-selftest quick                                   # 基线，40 秒左右，结果直接打屏
+nohup znm2-selftest soak 120 >/tmp/soak.log 2>&1 &    # 长测挂后台，断开 SSH 不中断
+tail -f /tmp/soak.log                                 # 看实时采样，Ctrl+C 只停 tail
+znm2-selftest report                                  # 结束后打印最新报告
+```
+
+退出 SSH 后在电脑上取报告：
+
+```sh
+scp 'root@192.168.1.1:/tmp/znm2-selftest/*.txt' ./
+```
+
+判读标准（无 WiFi 的 512MB 机器）：
+
+| 指标 | 正常 | 需要排查 |
+| --- | --- | --- |
+| 单核 80 万次循环 | 1 秒上下（A53 @1.2GHz） | 明显超过 2 秒 |
+| 4 核并行 | 接近「单核耗时 ÷ 4」 | 和单核耗时差不多 |
+| tmpfs 写入 32MB | 数百 MB/s | 只有个位数 MB/s |
+| 公网 ping 10 包 | 0% 丢包，延迟接近运营商基线 | 有丢包或延迟翻倍 |
+| soak 内存变化 | 前后基本一致（±10MB 内） | 一路单调上涨，典型泄漏 |
+| soak 内核错误增量 | 0 | 出现 OOM / call trace |
+| 满载温度 | 50~60℃ | 长时间高于 75℃ 就该加风扇 |
+
+`quick` 只说明「这台机器跑得动」，`soak` 才回答「连续跑一周会不会挂」。
+判断 NSS 有没有真在卸载，不看这个脚本，看满速下载时的 `top`：CPU 个位数就对了。
 
 编译侧还有一道静态验证：`scripts/verify-image.sh` 会在每次编译完成后检查 rootfs 里的主题、
 插件版本、BBR/NSS 模块和「无 WiFi」，报告 `TEST-REPORT.txt` 随固件一起发布到 Release。
