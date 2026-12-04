@@ -96,7 +96,7 @@ echo | tee -a "${REPORT}"
 echo "## 4. 内核模块" | tee -a "${REPORT}"
 # BBR 是 CONFIG_TCP_CONG_BBR=y 直接编进内核的，不会有 tcp_bbr.ko，
 # 所以只在第 5 节校验 .config，不去找模块文件。
-for sym in qca_nss_dp qca_nss_drv; do
+for sym in qca-nss-dp qca-nss-drv; do
 	if ls "${ROOTFS}"/lib/modules/*/"${sym}.ko" >/dev/null 2>&1; then
 		check "${sym}" ok
 	else

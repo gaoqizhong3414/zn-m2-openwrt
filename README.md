@@ -233,11 +233,13 @@ files/                           # 直接叠加进固件的文件（主机名/�
 
 | 项目 | 值 |
 | --- | --- |
-| Release | [`zn-m2-2026.12.04-7c3dc56-7`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.04-7c3dc56-7) |
+| Release | [`zn-m2-2026.12.04-7c3dc56-10`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.04-7c3dc56-10) |
 | 源码 commit | `7c3dc56`（LibWrt `25.12-nss`） |
 | 内核 | 6.12.118，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
-| factory.ubi | **35.6 MB**（上一版 39.9 MB） |
-| sysupgrade.bin | **34.1 MB**（上一版 38.2 MB） |
+| 默认主题 | **Argon 3.1.4**（`luci-theme-argon`） |
+| factory.ubi | **35.9 MB**（上一版 35.6 MB） |
+| sysupgrade.bin | **34.4 MB**（上一版 34.1 MB） |
+| 静态验证 | `TEST-REPORT.txt`：Argon / 插件版本 / BBR / 无 WiFi 全部 PASS |
 
 成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
 
@@ -246,10 +248,13 @@ sing-box           1.13.13-r1
 lucky              2.27.2-r1
 luci-app-lucky     2.2.2-r1
 zerotier           1.14.2-r1
+luci-theme-argon   3.1.4-r20261113
 luci-app-homeproxy 26.328.11195~289da3f
 ```
 
-版本回退后镜像小了约 4.2 MB，主要是 sing-box 与 lucky 的新版二进制缩水。
+这一版比 -7 大约 0.3 MB，主要是 Argon 主题和内置的 `znm2-selftest`；
+相比最初未降版本的 39.9 MB 仍然小了 4 MB。静态验证报告随 Release 上传，
+刷机后跑 `znm2-selftest quick` 就能拿到这台机器自己的实测数据。
 
 复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 填 `7c3dc56`。
 
