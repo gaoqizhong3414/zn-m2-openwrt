@@ -206,15 +206,27 @@ files/                           # 直接叠加进固件的文件（主机名/�
 
 ## 十、已验证的构建
 
-第一版已编译通过并发布（走完整流水线，非本地手工编译）：
+最新一版（走完整流水线，非本地手工编译）：
 
 | 项目 | 值 |
 | --- | --- |
-| Release | [`zn-m2-2026.12.04-7c3dc56-5`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.04-7c3dc56-5) |
+| Release | [`zn-m2-2026.12.04-7c3dc56-7`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.04-7c3dc56-7) |
 | 源码 commit | `7c3dc56`（LibWrt `25.12-nss`） |
-| 内核 | 6.12，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
-| factory.ubi | 39.9 MB |
-| sysupgrade.bin | 38.2 MB |
+| 内核 | 6.12.118，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
+| factory.ubi | **35.6 MB**（上一版 39.9 MB） |
+| sysupgrade.bin | **34.1 MB**（上一版 38.2 MB） |
+
+成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
+
+```
+sing-box           1.13.13-r1
+lucky              2.27.2-r1
+luci-app-lucky     2.2.2-r1
+zerotier           1.14.2-r1
+luci-app-homeproxy 26.328.11195~289da3f
+```
+
+版本回退后镜像小了约 4.2 MB，主要是 sing-box 与 lucky 的新版二进制缩水。
 
 复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 填 `7c3dc56`。
 
