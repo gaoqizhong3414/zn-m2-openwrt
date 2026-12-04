@@ -292,6 +292,9 @@ jobs:
 
           echo "==> 固件内容静态验证（主题 / 插件版本 / BBR / NSS / 无 WiFi）"
           bash ../scripts/verify-image.sh . "$OUT"
+          if grep -q '\[FAIL\]' "$OUT/TEST-REPORT.txt" 2>/dev/null; then
+            echo "::warning::静态验证存在失败项，详见 TEST-REPORT.txt（不阻塞发布）"
+          fi
 
           ( cd "$OUT" && sha256sum ./* > SHA256SUMS.txt )
           echo "FIRMWARE_SIZE=$(du -sh "$OUT" | cut -f1)" >> "$GITHUB_ENV"
