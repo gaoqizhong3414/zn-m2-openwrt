@@ -56,12 +56,17 @@ section() {
 now() { cut -d' ' -f1 /proc/uptime; }
 elapsed() { awk -v a="$1" -v b="$2" 'BEGIN{ d=b-a; if(d<0) d=0; printf "%.3f", d }'; }
 # 取内存 MB（本机 busybox free 不认 -m，直接给 KB，这里统一走 /proc/meminfo）
+# used 与 free 的 used 口径一致（总量 - 空闲 - 缓存），不用 MemAvailable，
+# 否则缓存增长会被算成"已用"，看起来像内存泄漏。
 mem_mb() {
-	awk -v k="$1" '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{
-		if (k=="total") printf "%d", t/1024;
-		else if (k=="avail") printf "%d", a/1024;
-		else printf "%d", (t-a)/1024;
-	}' /proc/meminfo
+	awk -v k="$1" '
+		/^MemTotal:/{t=$2} /^MemFree:/{f=$2} /^Buffers:/{b=$2}
+		/^Cached:/{c=$2} /^SReclaimable:/{s=$2} /^MemAvailable:/{a=$2}
+		END{
+			if (k=="total") printf "%d", t/1024;
+			else if (k=="avail") printf "%d", a/1024;
+			else printf "%d", (t-f-b-c-s)/1024;
+		}' /proc/meminfo
 }
 
 collect_system() {
