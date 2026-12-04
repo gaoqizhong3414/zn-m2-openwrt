@@ -183,6 +183,31 @@ znm2-selftest report     # 查看最近一次报告（/tmp/znm2-selftest/）
 插件版本、BBR/NSS 模块和「无 WiFi」，报告 `TEST-REPORT.txt` 随固件一起发布到 Release。
 这能挡住「编译成功但实际缺东西」的情况；真正的吞吐和长时间稳定性仍需在真机上跑上面的脚本。
 
+### 流量卸载怎么选（网络 → 防火墙 → 路由/NAT 卸载）
+
+**结论：保持默认的「无」。** 这台机器的硬件加速由 **NSS ECM** 完成，和 LuCI 这个下拉框不是同一条通路，
+乱开只会互相打架。
+
+| 选项 | LuCI 里实际做的事 | 本机建议 |
+| --- | --- | --- |
+| 无 | 首包走 CPU 的 netfilter，之后由 NSS ECM 建加速表项，后续包交给 NSS 协处理器转发 | **就用这个**，CPU 仍然是个位数 |
+| 软件流量卸载 | 内核 nftables flowtable，第二包起绕过 netfilter 直奔出口 | 没 NSS 的机器才需要；本机会和 ECM 重叠，且 SQM、流量统计、连接日志失效 |
+| 硬件流量卸载 | 走网卡驱动的 netdev hw offload | IPQ6000 的硬件卸载走 NSS，不经过这条通路，勾了基本没效果 |
+
+判断加速到底有没有生效，不要看这个下拉框，看负载：跑 iperf3 或满速下载时 `top` 里 CPU 只占个位数、
+`lsmod | grep qca_nss` 能看到 `qca_nss_dp / qca_nss_drv / ecm`，就是生效了。
+
+两个注意点：
+
+- **启用 SQM / QoS 时必须确认这里是「无」**，任何形式的卸载都会让限速器看不到包，限速直接失效；
+- 想把这套默认值固定下来（出问题时好回滚），执行：
+
+```sh
+uci set firewall.@defaults[0].flow_offloading='0'
+uci set firewall.@defaults[0].flow_offloading_hw='0'
+uci commit firewall && /etc/init.d/firewall restart
+```
+
 ### 人工检查项
 
 - **确认 NSS 生效**：`lsmod | grep qca_nss`，能看到 `qca_nss_dp / qca_nss_drv / ecm` 即正常；
