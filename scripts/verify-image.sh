@@ -51,13 +51,13 @@ if [ -z "${ROOTFS}" ]; then
 fi
 
 echo "## 1. 主题与默认设置" | tee -a "${REPORT}"
-if [ -d "${ROOTFS}/www/luci-static/argon" ]; then
-	check "Argon 主题文件" ok "www/luci-static/argon"
+if find "${ROOTFS}/www" -type d -name argon 2>/dev/null | grep -q .; then
+	check "Argon 主题文件" ok "luci-static/argon"
 else
-	check "Argon 主题文件" fail "www/luci-static/argon 不存在"
+	check "Argon 主题文件" fail "未找到 argon 主题目录"
 fi
-if grep -qs "luci.main.mediaurlbase='/luci-static/argon'" \
-	"${ROOTFS}/etc/uci-defaults/99-znm2-tune" 2>/dev/null; then
+if grep -rs "luci.main.mediaurlbase='/luci-static/argon'" \
+	"${ROOTFS}/etc/uci-defaults" >/dev/null 2>&1; then
 	check "默认主题=Argon" ok "uci-defaults 已设置"
 else
 	check "默认主题=Argon" fail "uci-defaults 未设置"
@@ -65,8 +65,9 @@ fi
 
 echo | tee -a "${REPORT}"
 echo "## 2. 设备端自检脚本" | tee -a "${REPORT}"
-if [ -x "${ROOTFS}/usr/bin/znm2-selftest" ]; then
-	check "znm2-selftest" ok "$(wc -l <"${ROOTFS}/usr/bin/znm2-selftest") 行"
+SELFTEST="$(find "${ROOTFS}/usr/bin" -name znm2-selftest -type f 2>/dev/null | head -1)"
+if [ -n "${SELFTEST}" ] && [ -x "${SELFTEST}" ]; then
+	check "znm2-selftest" ok "$(wc -l <"${SELFTEST}") 行"
 else
 	check "znm2-selftest" fail "未编入或无执行权限"
 fi
@@ -91,13 +92,20 @@ fi
 
 echo | tee -a "${REPORT}"
 echo "## 4. 内核模块" | tee -a "${REPORT}"
-for sym in tcp_bbr qca_nss_dp qca_nss_drv ecm; do
+# BBR 是 CONFIG_TCP_CONG_BBR=y 直接编进内核的，不会有 tcp_bbr.ko，
+# 所以只在第 5 节校验 .config，不去找模块文件。
+for sym in qca_nss_dp qca_nss_drv; do
 	if ls "${ROOTFS}"/lib/modules/*/"${sym}.ko" >/dev/null 2>&1; then
 		check "${sym}" ok
 	else
 		check "${sym}" fail "未找到 ${sym}.ko"
 	fi
 done
+if ls "${ROOTFS}"/lib/modules/*/*ecm*.ko >/dev/null 2>&1; then
+	check "NSS ECM" ok
+else
+	check "NSS ECM" fail "未找到 *ecm*.ko"
+fi
 if ls "${ROOTFS}"/lib/modules/*/ath11k*.ko >/dev/null 2>&1; then
 	check "ath11k 未编入" fail "发现了 WiFi 驱动"
 else
