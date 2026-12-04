@@ -122,6 +122,9 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      - name: 锁定插件版本
+        run: bash scripts/pin-versions.sh openwrt
+
       - name: 生成并校验配置
         run: |
           cd openwrt
@@ -256,8 +259,13 @@ jobs:
           cp "$BIN"/*zn_m2*sysupgrade.bin "$OUT"/
           cp "$BIN"/sha256sums "$OUT"/ 2>/dev/null || true
           cp .config "$OUT"/build.config
+          cp "$BIN"/*.manifest "$OUT"/build.manifest 2>/dev/null || true
           ( cd "$OUT" && sha256sum ./* > SHA256SUMS.txt )
           echo "FIRMWARE_SIZE=$(du -sh "$OUT" | cut -f1)" >> "$GITHUB_ENV"
+          if [ -f "$OUT/build.manifest" ]; then
+            echo "==> 成品里的插件实际版本"
+            grep -E '^(sing-box|lucky|zerotier|luci-app-homeproxy|luci-app-lucky) ' "$OUT/build.manifest" | sed 's/^/  /'
+          fi
 
       - name: 生成构建摘要
         run: |
@@ -272,6 +280,11 @@ jobs:
             echo "| 机型 | zn_m2 (ZN M2 / 兆能 M2, IPQ6000) |"
             echo "| 产物大小 | ${FIRMWARE_SIZE} |"
             echo "| 构建日期 | ${FILE_DATE} |"
+            if [ -f "${GITHUB_WORKSPACE}/out/build.manifest" ]; then
+              vers="$(grep -E '^(sing-box|lucky|zerotier|luci-app-homeproxy|luci-app-lucky) ' "${GITHUB_WORKSPACE}/out/build.manifest" \
+                | awk '{printf "%s %s; ", $1, $3}')"
+              echo "| 插件版本 | ${vers} |"
+            fi
             echo ""
             echo "首次刷机用 \`factory.ubi\`（U-Boot 网页刷入），日常升级用 \`sysupgrade.bin\`。"
           } >> "$GITHUB_STEP_SUMMARY"

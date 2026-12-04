@@ -55,6 +55,30 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 
 > 25.12 起 OpenWrt 用 **apk** 而不是 opkg：命令行装包是 `apk add xxx`，LuCI 里是"软件包"页面。
 
+### 插件版本：钉在稳定线，不追新
+
+上游 feeds 一直在滚，新版功能多但内存也涨。512MB 的机器当主路由，稳定比新重要，
+所以 `scripts/pin-versions.sh` 会在编译前把版本改死（改完还会做硬校验，对不上直接失败）：
+
+| 插件 | 锁定版本 | 理由 |
+| --- | --- | --- |
+| sing-box（homeproxy 内核） | **1.13.13** | 与当前 homeproxy 配置生成逻辑配套的验证组合 |
+| lucky | **2.27.2** | 3.x 内核更大更吃内存；lucky feed 同时钉在对应提交 `c173056`，LuCI 也一起回退 |
+| zerotier | **1.14.2** | 1.x 里最后一条长期稳定线，比 1.16 轻；补丁已适配（见下） |
+
+两个坑已经在脚本里处理掉：
+
+- 改 `PKG_VERSION` 必须同时改 `PKG_HASH`，否则源码包校验失败直接中断；
+- zerotier 1.14.2 与 feed 里为 1.16 写的补丁不兼容：`0003` 只针对 32 位 ARM 的 NEON，aarch64 用不到（删除）；
+  `0006` 是 miniupnpc 2.2.8 的 `UPNP_GetValidIGD` 新签名适配，已按 1.14.2 的源码格式重写
+  （`patches/zerotier/`）。
+
+编译完成后，`整理产物` 会打印成品 manifest 里这几个包的真实版本，并随 Release 一起上传
+`build.manifest`——装到机器上再 `apk list` 也能对上，不存在"以为降了其实没降"。
+
+想换版本：改 `scripts/pin-versions.sh` 里的版本号和 hash（hash 用 `sha256sum` 算源码包即可），
+重新跑一次 Actions。
+
 ---
 
 ## 三、固件里都有什么

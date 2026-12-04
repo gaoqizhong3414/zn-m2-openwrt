@@ -11,13 +11,19 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 echo "==> 源码目录: ${SRC_DIR}"
 
 # ------------------------------------------------------------
-# 1. 追加 lucky 软件源
+# 1. 追加 lucky 软件源（固定到 lucky 2.27.2 对应的提交）
 #    immortalwrt 的官方 feeds 里没有 lucky，
 #    gdy666（lucky 作者）的仓库根目录同时含 lucky 与 luci-app-lucky。
+#    上游已经到 3.x，内核体积/内存都比 2.x 大一截，这台机器只用 2.27.2。
 # ------------------------------------------------------------
-if ! grep -q "gdy666/luci-app-lucky" "${SRC_DIR}/feeds.conf.default"; then
-	echo "==> 追加 lucky feed"
-	echo "src-git lucky https://github.com/gdy666/luci-app-lucky.git" >>"${SRC_DIR}/feeds.conf.default"
+LUCKY_PIN="c1730565c6df4ab30d345cf73584f03f5cc7bc8f" # = lucky 2.27.2
+LUCKY_FEED="src-git lucky https://github.com/gdy666/luci-app-lucky.git^${LUCKY_PIN}"
+if grep -q "gdy666/luci-app-lucky" "${SRC_DIR}/feeds.conf.default"; then
+	echo "==> 重置 lucky feed 到 2.27.2"
+	sed -i -E "s|^src-git lucky .*|${LUCKY_FEED}|" "${SRC_DIR}/feeds.conf.default"
+else
+	echo "==> 追加 lucky feed（2.27.2）"
+	echo "${LUCKY_FEED}" >>"${SRC_DIR}/feeds.conf.default"
 fi
 
 # ------------------------------------------------------------
