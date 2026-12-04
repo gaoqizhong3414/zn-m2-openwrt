@@ -13,6 +13,9 @@ uci -q batch <<-EOF
 	add_list system.ntp.server='cn.pool.ntp.org'
 	add_list system.ntp.server='time.cloudflare.com'
 	commit system
+	# 默认主题切到 Argon（固件已编入 luci-theme-argon）
+	set luci.main.mediaurlbase='/luci-static/argon'
+	commit luci
 EOF
 
 # ---------- 网络内核参数调优 ----------

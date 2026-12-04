@@ -23,6 +23,7 @@ on:
       - 'configs/**'
       - 'scripts/**'
       - 'files/**'
+      - 'patches/**'
       - '.github/workflows/**'
 
 permissions:
@@ -288,6 +289,10 @@ jobs:
           cp "$BIN"/sha256sums "$OUT"/ 2>/dev/null || true
           cp .config "$OUT"/build.config
           cp "$BIN"/*.manifest "$OUT"/build.manifest 2>/dev/null || true
+
+          echo "==> 固件内容静态验证（主题 / 插件版本 / BBR / NSS / 无 WiFi）"
+          bash ../scripts/verify-image.sh . "$OUT"
+
           ( cd "$OUT" && sha256sum ./* > SHA256SUMS.txt )
           echo "FIRMWARE_SIZE=$(du -sh "$OUT" | cut -f1)" >> "$GITHUB_ENV"
           if [ -f "$OUT/build.manifest" ]; then
@@ -308,10 +313,14 @@ jobs:
             echo "| 机型 | zn_m2 (ZN M2 / 兆能 M2, IPQ6000) |"
             echo "| 产物大小 | ${FIRMWARE_SIZE} |"
             echo "| 构建日期 | ${FILE_DATE} |"
+            echo "| 默认主题 | Argon（luci-theme-argon） |"
             if [ -f "${GITHUB_WORKSPACE}/out/build.manifest" ]; then
               vers="$(grep -E '^(sing-box|lucky|zerotier|luci-app-homeproxy|luci-app-lucky) ' "${GITHUB_WORKSPACE}/out/build.manifest" \
                 | awk '{printf "%s %s; ", $1, $3}')"
               echo "| 插件版本 | ${vers} |"
+            fi
+            if [ -f "${GITHUB_WORKSPACE}/out/TEST-REPORT.txt" ]; then
+              echo "| 静态验证 | 通过（TEST-REPORT.txt 随固件发布） |"
             fi
             echo ""
             echo "首次刷机用 \`factory.ubi\`（U-Boot 网页刷入），日常升级用 \`sysupgrade.bin\`。"
@@ -344,7 +353,8 @@ jobs:
             - 满血 **NSS 硬件加速**（ecm/pppoe offload，千兆拨号不占 CPU）
             - **无 WiFi / 无 USB** 驱动，纯有线路由
             - 插件：homeproxy（sing-box）、Zerotier、Lucky、UPnP、CPU 频率调节
-            - 默认中文界面、时区自动设为 Asia/Shanghai、BBR 已启用
+            - 默认 **Argon 主题** + 简体中文，时区自动设为 Asia/Shanghai，BBR 已启用
+            - 内置 `znm2-selftest`：刷机后可一键跑性能 / 稳定性测试
 
             ### 刷机
             | 场景 | 文件 |
@@ -355,4 +365,12 @@ jobs:
             > 512MB 内存改装机：必须已刷入对应容量的 CDT（`cdt-AX18_AX18_512M.bin`），
             > 否则系统只能识别 256MB。
 
-            校验：`SHA256SUMS.txt`
+            校验：`SHA256SUMS.txt`　静态验证报告：`TEST-REPORT.txt`
+
+            ### 实测（在路由器上执行）
+            ```sh
+            znm2-selftest quick      # 约 40 秒：CPU / 内存 / 网络延迟 + 固件状态
+            znm2-selftest soak 60    # 60 分钟稳定性采样（内存 / 温度 / 内核错误）
+            znm2-selftest report     # 查看最近一次报告
+            ```
+            报告保存在 `/tmp/znm2-selftest/`，重启后清空。

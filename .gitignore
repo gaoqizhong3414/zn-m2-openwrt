@@ -4,6 +4,7 @@ Thumbs.db
 
 # 本地编译产物（一般不会出现在本仓库，防手滑）
 bin/
+!files/usr/bin/
 build_dir/
 dl/
 staging_dir/

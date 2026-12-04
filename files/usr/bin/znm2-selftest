@@ -1,0 +1,220 @@
+#!/bin/sh
+# ============================================================
+# ZN-M2 固件内置自检：性能测试 + 稳定性测试
+# ------------------------------------------------------------
+# 纯 busybox shell，不需要 apk 安装任何额外包；只在运行时占内存。
+#
+# 用法:
+#   znm2-selftest                 等价于 all
+#   znm2-selftest quick           约 40 秒：系统信息 + CPU/内存基准 + 网络延迟
+#   znm2-selftest soak [分钟]     默认 30 分钟：持续采样稳定性
+#   znm2-selftest all [分钟]      quick + soak（默认动作）
+#   znm2-selftest report          打印最近一次报告
+#
+# 报告位置: /tmp/znm2-selftest/<时间戳>.txt
+# ============================================================
+
+REPORT_DIR=/tmp/znm2-selftest
+mkdir -p "${REPORT_DIR}"
+
+MODE="${1:-all}"
+
+if [ "${MODE}" = "report" ]; then
+	if [ -f "${REPORT_DIR}/latest.txt" ]; then
+		cat "${REPORT_DIR}/latest.txt"
+	else
+		echo "暂无测试报告，请先运行 znm2-selftest quick"
+		exit 1
+	fi
+	exit 0
+fi
+
+case "${MODE}" in
+	quick|soak|all) ;;
+	*)
+		echo "用法: $0 [quick|soak [分钟]|all [分钟]|report]" >&2
+		exit 2
+		;;
+esac
+
+REPORT="${REPORT_DIR}/$(date +%Y%m%d-%H%M%S).txt"
+: >"${REPORT}"
+
+log() {
+	echo "$*" >>"${REPORT}"
+	echo "$*"
+}
+
+section() {
+	echo "" >>"${REPORT}"
+	echo "===== $* =====" >>"${REPORT}"
+	echo ""
+	echo "===== $* ====="
+}
+
+# 用 /proc/uptime 取高精度时间（busybox date 不支持 %N）
+now() { cut -d' ' -f1 /proc/uptime; }
+elapsed() { awk -v a="$1" -v b="$2" 'BEGIN{ d=b-a; if(d<0) d=0; printf "%.3f", d }'; }
+
+collect_system() {
+	section "系统信息"
+	log "时间        : $(date '+%F %T %Z')"
+	log "机型        : $(tr -d '\000' </proc/device-tree/model 2>/dev/null || echo unknown)"
+	log "内核        : $(uname -sr)"
+	log "运行时间    : $(awk '{printf "%d天 %d小时 %d分\n", int($1/86400), int(($1%86400)/3600), int(($1%3600)/60)}' /proc/uptime)"
+	log "CPU         : $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
+	log "CPU 核心数  : $(grep -c '^processor' /proc/cpuinfo)"
+	log "内存        : $(free -m | awk '/^Mem:/{printf "总%sMB / 已用%sMB / 空闲%sMB / 缓存%sMB", $2,$3,$4,$6}')"
+	log "Load average: $(cut -d' ' -f1-3 /proc/loadavg)"
+	_t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+	[ -n "${_t}" ] && log "CPU 温度    : $((_t/1000)) ℃" || log "CPU 温度    : 不可读"
+	log "Swap        : $(free -m | awk '/^Swap:/{printf "%sMB", $2}')"
+}
+
+collect_firmware() {
+	section "固件状态自检"
+	if grep -qs 'bbr' /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+		log "BBR 内核支持: 是"
+	else
+		log "BBR 内核支持: 否（异常）"
+	fi
+	log "当前拥塞控制: $(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null)"
+	log "默认队列规则: $(cat /proc/sys/net/core/default_qdisc 2>/dev/null)"
+
+	_nss=$(lsmod 2>/dev/null | grep -c 'qca_nss\|ecm')
+	if [ "${_nss}" -ge 3 ]; then
+		log "NSS 模块数  : ${_nss}（正常）"
+	else
+		log "NSS 模块数  : ${_nss}（偏少，PPPoE/NAT 可能没卸载）"
+	fi
+
+	if [ -d /www/luci-static/argon ]; then
+		log "Argon 主题  : 已安装"
+	else
+		log "Argon 主题  : 缺失（异常）"
+	fi
+	log "LuCI 主题   : $(uci -q get luci.main.mediaurlbase 2>/dev/null || echo 未设置)"
+
+	log "-- 关键包版本"
+	for _p in sing-box lucky zerotier luci-theme-argon; do
+		if apk info -e "${_p}" >/dev/null 2>&1; then
+			_v=$(apk list --installed 2>/dev/null | grep -m1 "^${_p}-" | awk '{print $1}')
+			log "  ${_p}: ${_v:-已安装}"
+		else
+			log "  ${_p}: 未安装（异常）"
+		fi
+	done
+}
+
+cpu_bench() {
+	section "CPU 基准（整数循环）"
+	# 让 awk 做真实计算，避免被优化掉；单次约 1 秒（A53 @1.2GHz）
+	bench_one() {
+		awk 'BEGIN{s=0; for(i=1;i<=800000;i++) s+=i%7; exit(int(s)%1000)}'
+	}
+	_t0=$(now)
+	bench_one
+	_t1=$(now)
+	_single=$(elapsed "${_t0}" "${_t1}")
+	log "单核 80 万次循环    : ${_single}s"
+
+	_cores=$(grep -c '^processor' /proc/cpuinfo)
+	[ "${_cores}" -gt 4 ] && _cores=4
+	_t0=$(now)
+	_i=0
+	while [ "${_i}" -lt "${_cores}" ]; do
+		bench_one &
+		_i=$((_i + 1))
+	done
+	wait
+	_t1=$(now)
+	_multi=$(elapsed "${_t0}" "${_t1}")
+	log "${_cores} 核并行同样负载 : ${_multi}s（理想值约 ${_single}s / ${_cores}）"
+}
+
+mem_bench() {
+	section "内存基准（tmpfs 写入 32MB）"
+	_f="/tmp/.znm2-memtest.$$"
+	_t0=$(now)
+	dd if=/dev/zero of="${_f}" bs=1M count=32 2>/dev/null
+	sync
+	_t1=$(now)
+	_spd=$(awk -v a="${_t0}" -v b="${_t1}" 'BEGIN{d=b-a; if(d<0.001) d=0.001; printf "%.1f", 32/d}')
+	log "tmpfs 写入速度: ${_spd} MB/s"
+	rm -f "${_f}"
+}
+
+net_bench() {
+	section "网络延迟（ICMP）"
+	_gw=$(ip route 2>/dev/null | awk '/default via/{print $3; exit}')
+	if [ -n "${_gw}" ]; then
+		log "网关 ${_gw}:"
+		ping -c 10 -q "${_gw}" 2>/dev/null | tail -2 | while read -r _line; do log "  ${_line}"; done
+	else
+		log "网关: 未取到（PPPoE 可能未拨号成功）"
+	fi
+	log "公网 223.5.5.5:"
+	ping -c 10 -q 223.5.5.5 2>/dev/null | tail -2 | while read -r _line; do log "  ${_line}"; done
+
+	_t0=$(now)
+	nslookup www.baidu.com >/dev/null 2>&1
+	_t1=$(now)
+	log "DNS 解析耗时: $(elapsed "${_t0}" "${_t1}")s"
+}
+
+soak() {
+	_mins="${1:-30}"
+	section "稳定性采样（${_mins} 分钟，每 10 秒一次）"
+	_end=$(( $(date +%s) + _mins * 60 ))
+	_first_mem=""
+	_last_mem=""
+	_err0=$(dmesg 2>/dev/null | grep -ciE 'oom|out of memory|segfault|bug:|call trace' || true)
+	_samples=0
+	while [ "$(date +%s)" -lt "${_end}" ]; do
+		_used=$(free -m | awk '/^Mem:/{print $3}')
+		[ -z "${_first_mem}" ] && _first_mem="${_used}"
+		_last_mem="${_used}"
+		_load=$(cut -d' ' -f1 /proc/loadavg)
+		_t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+		[ -n "${_t}" ] && _t=$((_t / 1000)) || _t="NA"
+		_ct=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)
+		_err=$(dmesg 2>/dev/null | grep -ciE 'oom|out of memory|segfault|bug:|call trace' || true)
+		log "$(date '+%H:%M:%S')  内存=${_used}MB 负载=${_load} 温度=${_t}℃ 连接数=${_ct} 内核错误=$((_err - _err0))"
+		_samples=$((_samples + 1))
+		sleep 10
+	done
+	_err1=$(dmesg 2>/dev/null | grep -ciE 'oom|out of memory|segfault|bug:|call trace' || true)
+	log "采样次数      : ${_samples}"
+	log "内存变化      : ${_first_mem}MB -> ${_last_mem}MB（持续上涨需排查内存泄漏）"
+	log "内核错误增量  : $((_err1 - _err0))"
+	if [ "$((_err1 - _err0))" -eq 0 ]; then
+		log "结论          : 采样期内未发现 OOM / 内核异常"
+	else
+		log "结论          : 发现内核异常，请检查 dmesg"
+	fi
+}
+
+case "${MODE}" in
+	quick)
+		collect_system
+		collect_firmware
+		cpu_bench
+		mem_bench
+		net_bench
+		;;
+	soak)
+		soak "${2:-30}"
+		;;
+	all)
+		collect_system
+		collect_firmware
+		cpu_bench
+		mem_bench
+		net_bench
+		soak "${2:-30}"
+		;;
+esac
+
+printf '%s\n' "${REPORT}" >"${REPORT_DIR}/latest.txt"
+log "报告已保存: ${REPORT}"
+exit 0

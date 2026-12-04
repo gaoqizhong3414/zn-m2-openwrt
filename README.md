@@ -87,7 +87,7 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 - **NSS 加速**：`kmod-qca-nss-dp / drv / ecm / drv-pppoe` + `nss-firmware-ipq60xx`
 - 网络：firewall4(nftables)、dnsmasq、odhcpd/odhcp6c、**ppp + ppp-mod-pppoe**（拨号必备）
 - 调优：**BBR + fq**（编译期打开内核选项，不依赖第三方 kmod 包）、`nf_conntrack_max=65536`、`tcp_fastopen=3`
-- 界面：LuCI（bootstrap 主题）+ **简体中文**，时区自动 `Asia/Shanghai`，NTP 走阿里/国内源
+- 界面：LuCI **Argon 主题**（默认）+ **简体中文**，时区自动 `Asia/Shanghai`，NTP 走阿里/国内源
 - 默认管理地址 `192.168.1.1`，用户名 `root`，**无密码**
 
 ---
@@ -100,7 +100,7 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 2. `Actions` → `Build ZN-M2 Firmware` → `Run workflow`；
 3. 等 1.5~2.5 小时（首次无缓存最慢），产物在 **Releases** 里，Artifact 里也留 15 天。
 
-触发方式有三种：手动、每周一 03:00 定时、以及改动 `configs/ scripts/ files/` 后 push。
+触发方式有三种：手动、每周一 03:00 定时、以及改动 `configs/ scripts/ files/ patches/` 后 push。
 
 **想要可复现的固件**：第一次成功后，把 Release 说明里的 commit 号抄下来，以后手动触发时填进
 `source_commit`，就永远编译出同一版。
@@ -164,6 +164,27 @@ mtd write cdt-AX18_AX18_512M.bin /dev/mtd11
 
 ## 七、性能与稳定性
 
+### 一键自检（刷机后建议跑一次）
+
+固件内置了 `znm2-selftest`，纯 shell、不装任何包：
+
+```sh
+znm2-selftest quick      # 约 40 秒：系统信息、CPU/内存基准、NSS/BBR/插件版本、ping 延迟
+znm2-selftest soak 60    # 60 分钟稳定性采样：内存变化 / 温度 / 连接数 / 内核错误
+znm2-selftest report     # 查看最近一次报告（/tmp/znm2-selftest/）
+```
+
+- `quick` 会打印 CPU 单核/多核运算耗时、tmpfs 写入速度、网关与公网延迟、DNS 耗时，
+  并核对 Argon 主题、BBR/fq、NSS 模块和钉住的三个插件版本；
+- `soak` 默认 30 分钟，每 10 秒采样一次，结束后给出内存是否持续增长、有无 OOM/内核异常；
+- 报告在 `/tmp/znm2-selftest/`，重启即清空，想长期留存请 `scp` 出来。
+
+编译侧还有一道静态验证：`scripts/verify-image.sh` 会在每次编译完成后检查 rootfs 里的主题、
+插件版本、BBR/NSS 模块和「无 WiFi」，报告 `TEST-REPORT.txt` 随固件一起发布到 Release。
+这能挡住「编译成功但实际缺东西」的情况；真正的吞吐和长时间稳定性仍需在真机上跑上面的脚本。
+
+### 人工检查项
+
 - **确认 NSS 生效**：`lsmod | grep qca_nss`，能看到 `qca_nss_dp / qca_nss_drv / ecm` 即正常；
   跑满千兆时 `top` 里 CPU 占用应该很低（个位数），高了说明没卸载成功。
 - **温度**：无 WiFi 版本满载一般 50~60℃；夏天弱电箱里超过 75℃ 建议加个小风扇。
@@ -201,7 +222,9 @@ CDT 没刷或刷错容量。重新写 `cdt-AX18_AX18_512M.bin` 到 `mtd10`/`mtd1
 configs/zn-m2-512m.config        # 配置种子（改这里就是改固件）
 scripts/diy.sh                   # 构建前处理：追加 lucky 源、叠加文件、内核开 BBR
 scripts/verify-config.sh         # 编译前自检，防止包名写错白等两小时
-files/                           # 直接叠加进固件的文件（主机名/时区/NTP/sysctl）
+scripts/verify-image.sh          # 编译后静态验证，生成 TEST-REPORT.txt
+files/usr/bin/znm2-selftest      # 固件内置的性能/稳定性自检脚本
+files/                           # 直接叠加进固件的文件（主机名/时区/NTP/sysctl/主题）
 ```
 
 ## 十、已验证的构建

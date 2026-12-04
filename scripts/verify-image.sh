@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# ============================================================
+# 编译产物静态验证（在 CI 的「整理产物」阶段调用）
+#
+# 不启动机器也能确认的关键项：
+#   - Argon 主题已编入且被设为默认
+#   - 设备端自检脚本已编入
+#   - 插件版本确实是钉住的版本
+#   - BBR / fq / NSS 模块都在，ath11k 没混进来
+# 结果写成 TEST-REPORT.txt，随固件一起发布。
+#
+# 用法: bash scripts/verify-image.sh <openwrt-dir> <out-dir>
+# ============================================================
+set -uo pipefail
+
+SRC_DIR="${1:-openwrt}"
+OUT_DIR="${2:-out}"
+REPORT="${OUT_DIR}/TEST-REPORT.txt"
+mkdir -p "${OUT_DIR}"
+
+ROOTFS=""
+for d in "${SRC_DIR}"/build_dir/target-*/root-*; do
+	[ -d "${d}/lib/modules" ] || continue
+	ROOTFS="${d}"
+	break
+done
+
+{
+	echo "# ZN-M2 固件静态验证报告"
+	echo
+	echo "生成时间: $(date '+%F %T %Z')"
+	echo "源码目录: ${SRC_DIR}"
+	echo "rootfs  : ${ROOTFS:-未找到}"
+	echo
+} >"${REPORT}"
+
+FAIL=0
+check() {
+	local desc="$1" state="$2" detail="${3:-}"
+	if [ "${state}" = "ok" ]; then
+		printf '  [PASS] %-30s %s\n' "${desc}" "${detail}" | tee -a "${REPORT}"
+	else
+		printf '  [FAIL] %-30s %s\n' "${desc}" "${detail}" | tee -a "${REPORT}"
+		FAIL=1
+	fi
+}
+
+if [ -z "${ROOTFS}" ]; then
+	check "rootfs 目录" fail "未找到 build_dir/target-*/root-*"
+	exit 1
+fi
+
+echo "## 1. 主题与默认设置" | tee -a "${REPORT}"
+if [ -d "${ROOTFS}/www/luci-static/argon" ]; then
+	check "Argon 主题文件" ok "www/luci-static/argon"
+else
+	check "Argon 主题文件" fail "www/luci-static/argon 不存在"
+fi
+if grep -qs "luci.main.mediaurlbase='/luci-static/argon'" \
+	"${ROOTFS}/etc/uci-defaults/99-znm2-tune" 2>/dev/null; then
+	check "默认主题=Argon" ok "uci-defaults 已设置"
+else
+	check "默认主题=Argon" fail "uci-defaults 未设置"
+fi
+
+echo | tee -a "${REPORT}"
+echo "## 2. 设备端自检脚本" | tee -a "${REPORT}"
+if [ -x "${ROOTFS}/usr/bin/znm2-selftest" ]; then
+	check "znm2-selftest" ok "$(wc -l <"${ROOTFS}/usr/bin/znm2-selftest") 行"
+else
+	check "znm2-selftest" fail "未编入或无执行权限"
+fi
+
+echo | tee -a "${REPORT}"
+echo "## 3. 插件版本（build.manifest）" | tee -a "${REPORT}"
+MANIFEST="${OUT_DIR}/build.manifest"
+if [ ! -f "${MANIFEST}" ]; then
+	check "manifest 存在" fail "未找到 build.manifest"
+else
+	check "manifest 存在" ok
+	for spec in "sing-box:1.13.13" "lucky:2.27.2" "zerotier:1.14.2"; do
+		name="${spec%%:*}"
+		want="${spec##*:}"
+		got="$(awk -v n="${name}" '$1==n{print $3; exit}' "${MANIFEST}")"
+		case "${got}" in
+			"${want}"|"${want}"-*) check "${name} 版本" ok "${got}" ;;
+			*) check "${name} 版本" fail "期望 ${want}, 实际 ${got:-未找到}" ;;
+		esac
+	done
+fi
+
+echo | tee -a "${REPORT}"
+echo "## 4. 内核模块" | tee -a "${REPORT}"
+for sym in tcp_bbr qca_nss_dp qca_nss_drv ecm; do
+	if ls "${ROOTFS}"/lib/modules/*/"${sym}.ko" >/dev/null 2>&1; then
+		check "${sym}" ok
+	else
+		check "${sym}" fail "未找到 ${sym}.ko"
+	fi
+done
+if ls "${ROOTFS}"/lib/modules/*/ath11k*.ko >/dev/null 2>&1; then
+	check "ath11k 未编入" fail "发现了 WiFi 驱动"
+else
+	check "ath11k 未编入" ok
+fi
+
+echo | tee -a "${REPORT}"
+echo "## 5. 内核 .config" | tee -a "${REPORT}"
+KCONF="$(ls "${SRC_DIR}"/build_dir/target-*/linux-*/linux-*/.config 2>/dev/null | head -1)"
+if [ -n "${KCONF}" ]; then
+	for sym in CONFIG_TCP_CONG_BBR CONFIG_DEFAULT_BBR CONFIG_NET_SCH_FQ; do
+		if grep -qx "${sym}=y" "${KCONF}"; then
+			check "${sym}" ok
+		else
+			check "${sym}" fail
+		fi
+	done
+else
+	check "内核 .config" fail "未找到"
+fi
+
+echo | tee -a "${REPORT}"
+if [ "${FAIL}" -eq 0 ]; then
+	echo "结论: 全部静态检查通过。" | tee -a "${REPORT}"
+	echo "运行时性能/稳定性请在设备上执行: znm2-selftest quick / znm2-selftest soak 60" | tee -a "${REPORT}"
+else
+	echo "结论: 存在失败项，请检查上面的输出。" | tee -a "${REPORT}"
+fi
+
+exit "${FAIL}"

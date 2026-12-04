@@ -34,7 +34,7 @@ if [ -d "${ROOT_DIR}/files" ]; then
 	mkdir -p "${SRC_DIR}/files"
 	cp -a "${ROOT_DIR}/files/." "${SRC_DIR}/files/"
 fi
-chmod 0755 "${SRC_DIR}/files/etc/uci-defaults/"* 2>/dev/null || true
+chmod 0755 "${SRC_DIR}/files/etc/uci-defaults/"* "${SRC_DIR}/files/usr/bin/"* 2>/dev/null || true
 
 # ------------------------------------------------------------
 # 3. 打开内核 BBR 拥塞控制 + fq 队列

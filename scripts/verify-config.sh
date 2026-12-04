@@ -23,6 +23,7 @@ on TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_zn_m2
 
 echo "-- 2. 必备功能包"
 on PACKAGE_luci
+on PACKAGE_luci-theme-argon
 on PACKAGE_luci-app-firewall
 on PACKAGE_luci-proto-ppp
 on PACKAGE_ppp
