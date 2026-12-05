@@ -145,8 +145,26 @@ else
 	check "内核 .config" fail "未找到，无法核对裁剪项"
 fi
 
-DTB="$(ls "${SRC_DIR}"/build_dir/target-*/linux-*/linux-*/arch/arm64/boot/dts/qcom/ipq6000-m2.dtb 2>/dev/null | head -1)"
-if [ -n "${DTB}" ] && [ -x "$(command -v fdtget || echo /nonexistent)" ]; then
+if [ -n "${MANIFEST}" ] && [ -f "${MANIFEST}" ]; then
+	for pkg in automount kmod-usb-core kmod-usb-storage kmod-scsi-core; do
+		if grep -qE "^${pkg} " "${MANIFEST}"; then
+			check "${pkg} 未安装" fail "成品 manifest 里还有它"
+		else
+			check "${pkg} 未安装" ok
+		fi
+	done
+fi
+
+# OpenWrt 6.12 的 dtb 落在 build_dir/target-*/linux-*/image/ 下，
+# 不在内核源码树的 arch/arm64/boot/dts/qcom/（上一版找错路径，整段被 SKIP 了）。
+DTB="$(ls "${SRC_DIR}"/build_dir/target-*/linux-*/image/*m2*.dtb 2>/dev/null | head -1)"
+[ -z "${DTB}" ] && DTB="$(find "${SRC_DIR}/build_dir" -name '*.dtb' 2>/dev/null | head -1)"
+if [ -z "${DTB}" ]; then
+	check "DTB 裁剪核对" fail "未找到 dtb，校验路径需要更新"
+elif ! command -v fdtget >/dev/null 2>&1; then
+	echo "  [SKIP] DTB 裁剪核对            CI 无 fdtget" | tee -a "${REPORT}"
+else
+	echo "  dtb: ${DTB}" | tee -a "${REPORT}"
 	if fdtget -l "${DTB}" /reserved-memory 2>/dev/null | grep -q "4ab00000"; then
 		check "q6_region 已删除" fail "DTB 里仍有 55MB 预留"
 	else
@@ -157,8 +175,6 @@ if [ -n "${DTB}" ] && [ -x "$(command -v fdtget || echo /nonexistent)" ]; then
 	else
 		check "Q6 remoteproc 已关闭" fail "status 不是 disabled"
 	fi
-else
-	echo "  [SKIP] DTB 裁剪核对            未找到 dtb 或 fdtget" | tee -a "${REPORT}"
 fi
 
 echo | tee -a "${REPORT}"

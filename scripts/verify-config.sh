@@ -13,7 +13,9 @@ CONFIG_FILE="${1:-openwrt/.config}"
 FAIL=0
 
 on()  { grep -qx "CONFIG_$1=y" "${CONFIG_FILE}" || { echo "  [缺失] 未启用: $1"; FAIL=1; }; }
-off() { grep -qx "CONFIG_$1=y" "${CONFIG_FILE}" && { echo "  [多余] 不该启用: $1"; FAIL=1; }; }
+# 注意：kconfig 里模块是 =m 也算"启用"，只查 =y 会把 =m 漏掉
+# （上一版 kmod-usb-* / kmod-scsi-core 就是以 =m 溜过去的）。
+off() { grep -qxE "CONFIG_$1=(y|m)" "${CONFIG_FILE}" && { echo "  [多余] 不该启用: $1"; FAIL=1; }; }
 
 echo "==> 校验配置文件: ${CONFIG_FILE}"
 
@@ -59,6 +61,9 @@ off PACKAGE_wpad-basic-mbedtls
 off PACKAGE_kmod-usb-core
 off PACKAGE_kmod-usb3
 off PACKAGE_kmod-usb-storage
+off PACKAGE_kmod-usb-storage-uas
+off PACKAGE_kmod-scsi-core
+off PACKAGE_automount
 
 echo
 if [ "${FAIL}" -ne 0 ]; then

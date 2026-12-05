@@ -83,7 +83,49 @@ for kc in "${SRC_DIR}"/target/linux/qualcommax/config-*; do
 done
 
 # ------------------------------------------------------------
-# 4. 硬件裁剪：把那 55MB 的 q6_region 还给 Linux，并关掉没贴片的 USB / SD
+# 4. 从 DEFAULT_PACKAGES 里摘掉未贴片硬件相关的包
+#
+#    qualcommax 的 DEFAULT_PACKAGES 里带了 automount / kmod-usb3 /
+#    kmod-usb-dwc3(-qcom) / e2fsprogs / f2fs-tools / losetup。
+#    其中 automount 会把 kmod-usb-storage → kmod-scsi-core 一起拉进来，
+#    kconfig 于是把内核的 CONFIG_SCSI 重新选成 y —— 这就是上一版
+#    "内核配置里关了 SCSI、成品里又回来" 的真正原因。
+#    .config 里写 "# CONFIG_PACKAGE_x is not set" 顶不住 profile 的 select，
+#    只能在 target 的 Makefile 里把包名删掉。
+#    （注意：.config 里的 "CONFIG_X=n" 在 kconfig 里等于"未定义"，
+#      会被默认值覆盖，所以那种写法本来就无效。）
+# ------------------------------------------------------------
+DEFAULT_PKGS_DROP="automount kmod-usb3 kmod-usb-dwc3 kmod-usb-dwc3-qcom e2fsprogs f2fs-tools losetup"
+TARGET_MK="${SRC_DIR}/target/linux/qualcommax/Makefile"
+if [ -f "${TARGET_MK}" ]; then
+	python3 - "${TARGET_MK}" ${DEFAULT_PKGS_DROP} <<'PY'
+import sys
+
+path, drop = sys.argv[1], set(sys.argv[2:])
+lines = open(path).read().split("\n")
+out, i, removed = [], 0, set()
+while i < len(lines):
+    line = lines[i]
+    if line.lstrip().startswith("DEFAULT_PACKAGES"):
+        block = [line]
+        while block[-1].rstrip().endswith("\\") and i + 1 < len(lines):
+            i += 1
+            block.append(lines[i])
+        for b in block:
+            toks = b.split(" ")
+            kept = [t for t in toks if t not in drop]
+            removed.update(t for t in toks if t in drop)
+            out.append(" ".join(kept))
+    else:
+        out.append(line)
+    i += 1
+open(path, "w").write("\n".join(out) + "\n")
+print("==> DEFAULT_PACKAGES 裁剪: " + (" ".join(sorted(removed)) or "无（已处理过）"))
+PY
+fi
+
+# ------------------------------------------------------------
+# 5. 硬件裁剪：把那 55MB 的 q6_region 还给 Linux，并关掉没贴片的 USB / SD
 #
 #    (1) q6_region 在 DT 里是 memory@4ab00000（0x4ab00000..0x4e1fffff，55MB），
 #        reg 带 no-map，内核对它只做 memblock 摘除、连映射都不建，
@@ -133,7 +175,7 @@ else
 fi
 
 # ------------------------------------------------------------
-# 5. 版本号带上构建时间，方便回滚时区分固件
+# 6. 版本号带上构建时间，方便回滚时区分固件
 # ------------------------------------------------------------
 BUILD_DATE="$(date +%Y%m%d)"
 SRC_SHA="$(git -C "${SRC_DIR}" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)"
