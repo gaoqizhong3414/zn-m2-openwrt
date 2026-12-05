@@ -311,13 +311,13 @@ files/                           # 直接叠加进固件的文件（主机名/�
 
 | 项目 | 值 |
 | --- | --- |
-| Release | [`zn-m2-2026.12.04-7c3dc56-10`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.04-7c3dc56-10) |
+| Release | [`zn-m2-2026.12.05-7c3dc56-11`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.05-7c3dc56-11) |
 | 源码 commit | `7c3dc56`（LibWrt `25.12-nss`） |
 | 内核 | 6.12.118，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
 | 默认主题 | **Argon 3.1.4**（`luci-theme-argon`） |
-| factory.ubi | **35.9 MB**（上一版 35.6 MB） |
-| sysupgrade.bin | **34.4 MB**（上一版 34.1 MB） |
-| 静态验证 | `TEST-REPORT.txt`：Argon / 插件版本 / BBR / 无 WiFi 全部 PASS |
+| factory.ubi | **35.9 MB**（35.88 MB） |
+| sysupgrade.bin | **34.4 MB**（34.39 MB） |
+| 静态验证 | `TEST-REPORT.txt`：**13 项全部 PASS**（Argon / 自检脚本 / 三个插件版本 / NSS dp+drv+ecm / BBR / fq / 无 ath11k） |
 
 成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
 
@@ -333,6 +333,10 @@ luci-app-homeproxy 26.328.11195~289da3f
 这一版比 -7 大约 0.3 MB，主要是 Argon 主题和内置的 `znm2-selftest`；
 相比最初未降版本的 39.9 MB 仍然小了 4 MB。静态验证报告随 Release 上传，
 刷机后跑 `znm2-selftest quick` 就能拿到这台机器自己的实测数据。
+
+> -11 相对 -10 只修了自检脚本（内存单位、4 核判读）和验证脚本的模块命名，
+> 镜像大小与功能完全一致。报告里的 NSS 模块清单可直接核对：`qca-nss-dp.ko`、
+> `qca-nss-drv.ko`、`ecm.ko`、`qca-nss-pppoe.ko` 共 25 个。
 
 复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 填 `7c3dc56`。
 
