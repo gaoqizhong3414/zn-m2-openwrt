@@ -121,7 +121,7 @@ collect_firmware() {
 
 cpu_bench() {
 	section "CPU 基准（整数循环）"
-	# 让 awk 做真实计算，避免被优化掉；单次约 1 秒（A53 @1.2GHz）
+	# 让 awk 做真实计算，避免被优化掉；单次实测约 3.3 秒（A53 @1.2GHz）
 	bench_one() {
 		awk 'BEGIN{s=0; for(i=1;i<=800000;i++) s+=i%7; exit(int(s)%1000)}'
 	}
