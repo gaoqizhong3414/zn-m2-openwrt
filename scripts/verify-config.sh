@@ -15,9 +15,14 @@ FAIL=0
 on()  { grep -qx "CONFIG_$1=y" "${CONFIG_FILE}" || { echo "  [缺失] 未启用: $1"; FAIL=1; }; }
 
 # ---- 关闭项的两类判据（别混用，混用会误报/漏报）----------------
-# 内核 bool 符号：只有 y / 未设置两种状态，查 y|m 都算"还开着"。
-off_kernel() {
-	grep -qxE "CONFIG_$1=(y|m)" "${CONFIG_FILE}" && { echo "  [多余] 内核仍启用: $1"; FAIL=1; }
+# 内核符号：**在这里只提示，不判失败**。
+# openwrt/.config 里的 CONFIG_USB_SUPPORT 之类是"包的依赖镜像"，
+# 和真正编进内核的 build_dir/*/linux-*/.config 不是同一个东西：
+# Release -12 的原件就是顶层=y、内核=n（报告里 PASS）。
+# 拿它当判据只会误报，真正的判据在 verify-image.sh（读内核 .config）。
+note_kernel() {
+	grep -qxE "CONFIG_$1=(y|m)" "${CONFIG_FILE}" \
+		&& echo "  [提示] 顶层 .config 仍是 y（最终以编译后内核 .config 为准）: $1"
 	return 0
 }
 
@@ -78,11 +83,11 @@ on PACKAGE_kmod-tun
 on PACKAGE_kmod-nft-tproxy
 
 echo "-- 6. 必须关闭的项目"
-echo "   [内核]"
-off_kernel SCSI
-off_kernel USB_SUPPORT
-off_kernel MMC
-off_kernel ATA
+echo "   [内核]（仅提示，编译结束后由 verify-image 判定）"
+note_kernel SCSI
+note_kernel USB_SUPPORT
+note_kernel MMC
+note_kernel ATA
 echo "   [包]"
 off_pkg PACKAGE_kmod-ath11k
 off_pkg PACKAGE_kmod-ath11k-ahb
