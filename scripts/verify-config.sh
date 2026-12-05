@@ -13,9 +13,34 @@ CONFIG_FILE="${1:-openwrt/.config}"
 FAIL=0
 
 on()  { grep -qx "CONFIG_$1=y" "${CONFIG_FILE}" || { echo "  [缺失] 未启用: $1"; FAIL=1; }; }
-# 注意：kconfig 里模块是 =m 也算"启用"，只查 =y 会把 =m 漏掉
-# （上一版 kmod-usb-* / kmod-scsi-core 就是以 =m 溜过去的）。
-off() { grep -qxE "CONFIG_$1=(y|m)" "${CONFIG_FILE}" && { echo "  [多余] 不该启用: $1"; FAIL=1; }; }
+
+# ---- 关闭项的两类判据（别混用，混用会误报/漏报）----------------
+# 内核 bool 符号：只有 y / 未设置两种状态，查 y|m 都算"还开着"。
+off_kernel() {
+	grep -qxE "CONFIG_$1=(y|m)" "${CONFIG_FILE}" && { echo "  [多余] 内核仍启用: $1"; FAIL=1; }
+	return 0
+}
+
+# 包符号：**不能只看 .config**。
+# qualcommax 的 DEFAULT_PACKAGES 会被 image.mk 直接并入镜像 PACKAGES，
+# 那里的包在 .config 里是 =m，却照样装进固件（ipq-wifi-zn_m2 / kmod-fs-ext4
+# 都是这样）。所以判据是"两条都不成立"：
+#   a) 没被显式选成 =y（=y 必进镜像）
+#   b) 不在 target 的 DEFAULT_PACKAGES 里（在那里面 =m 也进镜像）
+TARGET_MK="${TARGET_MK:-target/linux/qualcommax/Makefile}"
+default_pkgs_block() {
+	awk '/^[[:space:]]*DEFAULT_PACKAGES/ {f=1} f {print; if ($0 !~ /\\[[:space:]]*$/) f=0}' \
+		"${TARGET_MK}" 2>/dev/null
+}
+off_pkg() {
+	local pkg="${1#PACKAGE_}" bad=0
+	grep -qx "CONFIG_$1=y" "${CONFIG_FILE}" && { echo "  [多余] 被选为 =y（必进镜像）: ${pkg}"; bad=1; }
+	if [ -f "${TARGET_MK}" ] && default_pkgs_block | grep -qE "(^|[^A-Za-z0-9_-])${pkg}([^A-Za-z0-9_-]|$)"; then
+		echo "  [多余] 仍在 DEFAULT_PACKAGES（=m 也会进镜像）: ${pkg}"; bad=1
+	fi
+	[ "${bad}" -ne 0 ] && FAIL=1
+	return 0
+}
 
 echo "==> 校验配置文件: ${CONFIG_FILE}"
 
@@ -53,21 +78,29 @@ on PACKAGE_kmod-tun
 on PACKAGE_kmod-nft-tproxy
 
 echo "-- 6. 必须关闭的项目"
-off PACKAGE_kmod-ath11k
-off PACKAGE_kmod-ath11k-pci
-off PACKAGE_ath11k-firmware-ipq6018
-off PACKAGE_wpad-openssl
-off PACKAGE_wpad-basic-mbedtls
-off PACKAGE_kmod-usb-core
-off PACKAGE_kmod-usb3
-off PACKAGE_kmod-usb-storage
-off PACKAGE_kmod-usb-storage-uas
-off PACKAGE_kmod-scsi-core
-off PACKAGE_automount
+echo "   [内核]"
+off_kernel SCSI
+off_kernel USB_SUPPORT
+off_kernel MMC
+off_kernel ATA
+echo "   [包]"
+off_pkg PACKAGE_kmod-ath11k
+off_pkg PACKAGE_kmod-ath11k-ahb
+off_pkg PACKAGE_kmod-ath11k-pci
+off_pkg PACKAGE_ath11k-firmware-ipq6018
+off_pkg PACKAGE_wpad-openssl
+off_pkg PACKAGE_wpad-basic-mbedtls
+off_pkg PACKAGE_kmod-usb-core
+off_pkg PACKAGE_kmod-usb3
+off_pkg PACKAGE_kmod-usb-storage
+off_pkg PACKAGE_kmod-usb-storage-uas
+off_pkg PACKAGE_kmod-scsi-core
+off_pkg PACKAGE_automount
 
 echo
 if [ "${FAIL}" -ne 0 ]; then
-	echo "==> 配置校验失败，请检查上面的条目（大概率是上游改包名了）"
+	echo "==> 配置校验失败：上面 '仍在 DEFAULT_PACKAGES' 的条目要去 scripts/diy.sh 的 DEFAULT_PKGS_DROP 里补名字；"
+	echo "    其余条目说明上游改了包名或依赖关系，按提示修 scripts/verify-config.sh。"
 	exit 1
 fi
 

@@ -45,6 +45,13 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 | DT 里的 `q6_region`（55MB） | WiFi 固件（Q6）专用 DDR，本固件没有使用者；`no-map` 预留启动后无法回收，只能在设备树里删。**开 WiFi 必须回滚这一条** |
 | attendedsysupgrade / wol / automount / e2fsprogs / f2fs-tools | 自编译固件用不上，纯占空间 |
 
+> **关包的坑（踩过两次）**：`configs/*.config` 只能关掉"别的地方没列它"的包。
+> qualcommax 的 `DEFAULT_PACKAGES`（`target/linux/qualcommax/Makefile`）里的包会被 `image.mk`
+> 直接并入镜像——它们在 `.config` 里通常显示成 `=m`，看着像"没装"，其实**照样进固件**。
+> 所以 ath11k / wpad-openssl / kmod-usb3 / automount 这些名字必须从 `DEFAULT_PACKAGES` 删掉，
+> 这件事由 `scripts/diy.sh` 的 `DEFAULT_PKGS_DROP` 做；`scripts/verify-config.sh`
+> 也会同时检查 `.config` 与 `DEFAULT_PACKAGES`，漏一个就在配置阶段报错（不再白编两小时）。
+
 ### 保留的 5 个插件
 
 | 插件 | 用途 |

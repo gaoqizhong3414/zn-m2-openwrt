@@ -146,7 +146,8 @@ else
 fi
 
 if [ -n "${MANIFEST}" ] && [ -f "${MANIFEST}" ]; then
-	for pkg in automount kmod-usb-core kmod-usb-storage kmod-scsi-core; do
+	for pkg in automount kmod-usb-core kmod-usb-storage kmod-scsi-core \
+		kmod-ath11k kmod-ath11k-ahb kmod-ath11k-pci wpad-openssl kmod-usb3; do
 		if grep -qE "^${pkg} " "${MANIFEST}"; then
 			check "${pkg} 未安装" fail "成品 manifest 里还有它"
 		else
@@ -158,6 +159,7 @@ fi
 # OpenWrt 6.12 的 dtb 落在 build_dir/target-*/linux-*/image/ 下，
 # 不在内核源码树的 arch/arm64/boot/dts/qcom/（上一版找错路径，整段被 SKIP 了）。
 DTB="$(ls "${SRC_DIR}"/build_dir/target-*/linux-*/image/*m2*.dtb 2>/dev/null | head -1)"
+[ -z "${DTB}" ] && DTB="$(find "${SRC_DIR}/build_dir" -name '*m2*.dtb' 2>/dev/null | head -1)"
 [ -z "${DTB}" ] && DTB="$(find "${SRC_DIR}/build_dir" -name '*.dtb' 2>/dev/null | head -1)"
 if [ -z "${DTB}" ]; then
 	check "DTB 裁剪核对" fail "未找到 dtb，校验路径需要更新"

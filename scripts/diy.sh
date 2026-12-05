@@ -85,17 +85,28 @@ done
 # ------------------------------------------------------------
 # 4. 从 DEFAULT_PACKAGES 里摘掉未贴片硬件相关的包
 #
-#    qualcommax 的 DEFAULT_PACKAGES 里带了 automount / kmod-usb3 /
-#    kmod-usb-dwc3(-qcom) / e2fsprogs / f2fs-tools / losetup。
-#    其中 automount 会把 kmod-usb-storage → kmod-scsi-core 一起拉进来，
-#    kconfig 于是把内核的 CONFIG_SCSI 重新选成 y —— 这就是上一版
-#    "内核配置里关了 SCSI、成品里又回来" 的真正原因。
-#    .config 里写 "# CONFIG_PACKAGE_x is not set" 顶不住 profile 的 select，
-#    只能在 target 的 Makefile 里把包名删掉。
-#    （注意：.config 里的 "CONFIG_X=n" 在 kconfig 里等于"未定义"，
-#      会被默认值覆盖，所以那种写法本来就无效。）
+#    **这是唯一有效的开关。** 原因（踩过两次坑，写清楚）：
+#    target/linux/qualcommax/Makefile 的 DEFAULT_PACKAGES 会被 image.mk
+#    直接并入镜像的 PACKAGES 列表，所以列在这里的包：
+#      a) .config 里一定出现（dwc3/automount 等是 =m，luci 等是 =y）；
+#      b) 就算 .config 写成 "# CONFIG_PACKAGE_x is not set"，也会被
+#         重新置成 =m 并**照样装进固件**。
+#    因此 .config 里关不掉，只能从这里删名。
+#    （"=n 写法无效" 是误判：blkid/fdisk 这类不在 DEFAULT_PACKAGES 里的包，
+#      写成 =n 或 "# is not set" 都能关掉；ath11k/usb3 关不掉纯粹因为
+#      它们在这个列表里。）
+#
+#    删掉的包与理由：
+#      automount       → 拉 kmod-usb-storage → kmod-scsi-core → 内核 CONFIG_SCSI=y
+#      kmod-usb3 / kmod-usb-dwc3 / -dwc3-qcom / kmod-usb-dwc3 → 板子没贴 USB
+#      wpad-openssl    → 没无线，连 hostapd 一起省
+#      kmod-ath11k / -ahb / -pci → 没无线（IPQ6000 是 AHB，但上游同时列了 pci）
+#      e2fsprogs / f2fs-tools / losetup / kmod-fs-ext4 / kmod-fs-f2fs
+#        → 无 USB、无 SD、无移动介质，rootfs 是 squashfs+ubifs，用不上
 # ------------------------------------------------------------
-DEFAULT_PKGS_DROP="automount kmod-usb3 kmod-usb-dwc3 kmod-usb-dwc3-qcom e2fsprogs f2fs-tools losetup"
+DEFAULT_PKGS_DROP="automount kmod-usb3 kmod-usb-dwc3 kmod-usb-dwc3-qcom \
+e2fsprogs f2fs-tools losetup wpad-openssl kmod-ath11k kmod-ath11k-ahb kmod-ath11k-pci \
+kmod-fs-ext4 kmod-fs-f2fs"
 TARGET_MK="${SRC_DIR}/target/linux/qualcommax/Makefile"
 if [ -f "${TARGET_MK}" ]; then
 	python3 - "${TARGET_MK}" ${DEFAULT_PKGS_DROP} <<'PY'
@@ -112,16 +123,36 @@ while i < len(lines):
             i += 1
             block.append(lines[i])
         for b in block:
-            toks = b.split(" ")
+            # 必须用无参 split()：续行的行首是制表符，
+            # b.split(" ") 会把 "\tkmod-usb3" 当成一个 token 而漏删
+            # （上一版 kmod-usb3 就是这样留在列表里的）。
+            toks = b.split()
             kept = [t for t in toks if t not in drop]
             removed.update(t for t in toks if t in drop)
-            out.append(" ".join(kept))
+            lead = "\t" if b[:1] in (" ", "\t") else ""
+            out.append(lead + " ".join(kept))
     else:
         out.append(line)
     i += 1
 open(path, "w").write("\n".join(out) + "\n")
 print("==> DEFAULT_PACKAGES 裁剪: " + (" ".join(sorted(removed)) or "无（已处理过）"))
+
+# 复查：Drop 列表里的名字一个都不能留在 DEFAULT_PACKAGES 块里
+left, f = [], False
+for b in open(path).read().split("\n"):
+    if b.lstrip().startswith("DEFAULT_PACKAGES"):
+        f = True
+    if f:
+        for t in b.split():
+            if t in drop:
+                left.append(t)
+        if not b.rstrip().endswith("\\"):
+            f = False
+if left:
+    print("!! DEFAULT_PACKAGES 仍有残留: " + " ".join(sorted(set(left))))
+    sys.exit(1)
 PY
+	if [ $? -ne 0 ]; then echo "!! 裁剪失败，停在配置阶段以免白编两小时"; exit 1; fi
 fi
 
 # ------------------------------------------------------------
