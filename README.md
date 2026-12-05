@@ -320,13 +320,14 @@ files/                           # 直接叠加进固件的文件（主机名/�
 
 | 项目 | 值 |
 | --- | --- |
-| Release | [`zn-m2-2026.12.05-7c3dc56-11`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.05-7c3dc56-11) |
+| Release | [`zn-m2-2026.12.05-7c3dc56-15`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.05-7c3dc56-15) |
 | 源码 commit | `7c3dc56`（LibWrt `25.12-nss`） |
 | 内核 | 6.12.118，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
 | 默认主题 | **Argon 3.1.4**（`luci-theme-argon`） |
-| factory.ubi | **35.9 MB**（35.88 MB） |
-| sysupgrade.bin | **34.4 MB**（34.39 MB） |
-| 静态验证 | `TEST-REPORT.txt`：**13 项全部 PASS**（Argon / 自检脚本 / 三个插件版本 / NSS dp+drv+ecm / BBR / fq / 无 ath11k） |
+| factory.ubi | **35.50 MB** |
+| sysupgrade.bin | **34.14 MB** |
+| 静态验证 | `TEST-REPORT.txt`：**26 项全部 PASS**，含 55MB `q6_region` 已删、Q6 remoteproc 已关、`CONFIG_SCSI/USB_SUPPORT/MMC` 均关闭、ath11k/wpad/usb3 未安装 |
+| 构建耗时 | **43 分钟**（-12 是 1 小时 31 分；移除 12 个无用包后的直接收益） |
 
 成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
 
@@ -346,6 +347,12 @@ luci-app-homeproxy 26.328.11195~289da3f
 > -11 相对 -10 只修了自检脚本（内存单位、4 核判读）和验证脚本的模块命名，
 > 镜像大小与功能完全一致。报告里的 NSS 模块清单可直接核对：`qca-nss-dp.ko`、
 > `qca-nss-drv.ko`、`ecm.ko`、`qca-nss-pppoe.ko` 共 25 个。
+>
+> -15 相对 -11 是硬件裁剪版：DT 删掉 55MB `q6_region`（刷入后 `MemTotal`
+> 应从 414824 kB 涨到 47 万 kB 左右）、Q6 remoteproc 置 disabled、
+> usb2/usb3/qusb/ssphy/sdhc 全 disabled、内核关掉 USB_SUPPORT / MMC / SCSI / ATA，
+> 并从 `DEFAULT_PACKAGES` 摘掉 12 个用不上的包。镜像只小 0.12 MB —— 因为这些包
+> 本来就没进镜像（`=m` 只是编出 .ipk），真正的收益是内核精简和编译时间减半。
 
 复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 填 `7c3dc56`。
 
