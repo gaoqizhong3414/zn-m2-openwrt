@@ -41,6 +41,8 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 | --- | --- |
 | ath11k 驱动 + 固件 + hostapd/wpad | 天线已拆，无线无意义。省约 3MB flash、几十 MB 内存，**温度低 8~10℃** |
 | kmod-usb* / 存储相关 | 硬件没补件，编了也用不上 |
+| 内核里的 usbcore / ehci / sdhci_msm / MMC / SCSI | 同上，这些是 built-in，靠 `CONFIG_PACKAGE_*` 关不掉，只能在 `target/linux/qualcommax/config-6.12` 里关 |
+| DT 里的 `q6_region`（55MB） | WiFi 固件（Q6）专用 DDR，本固件没有使用者；`no-map` 预留启动后无法回收，只能在设备树里删。**开 WiFi 必须回滚这一条** |
 | attendedsysupgrade / wol / automount / e2fsprogs / f2fs-tools | 自编译固件用不上，纯占空间 |
 
 ### 保留的 5 个插件

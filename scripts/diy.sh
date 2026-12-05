@@ -72,10 +72,68 @@ for kc in "${SRC_DIR}"/target/linux/qualcommax/config-*; do
 	# 所以这里必须把 choice 明确指定成 BBR，并显式取消 generic 配置里的 cubic。
 	unset_kconf "${kc}" CONFIG_DEFAULT_CUBIC
 	patch_kconf "${kc}" CONFIG_DEFAULT_BBR y
+	# 这台机器没有贴片 USB / SD / SATA，但 qualcommax 的 config-6.12
+	# 把 usbcore、ehci、sdhci_msm、mmc core、SCSI 全编成了 built-in。
+	# 注意：这些不是 kmod 包，靠 .config 里的 CONFIG_PACKAGE_* 关不掉，
+	# 只能在 target 的内核配置片段里关。关掉不影响 NSS / UBI / MTD。
+	unset_kconf "${kc}" CONFIG_USB_SUPPORT
+	unset_kconf "${kc}" CONFIG_MMC
+	unset_kconf "${kc}" CONFIG_SCSI
+	unset_kconf "${kc}" CONFIG_ATA
 done
 
 # ------------------------------------------------------------
-# 4. 版本号带上构建时间，方便回滚时区分固件
+# 4. 硬件裁剪：把那 55MB 的 q6_region 还给 Linux，并关掉没贴片的 USB / SD
+#
+#    (1) q6_region 在 DT 里是 memory@4ab00000（0x4ab00000..0x4e1fffff，55MB），
+#        reg 带 no-map，内核对它只做 memblock 摘除、连映射都不建，
+#        启动之后任何手段都回收不了 —— 只能改 DT。
+#        它是 WCSS/Q6（WiFi 固件）的专用 DDR：本固件 ath11k 驱动/固件全关，
+#        Q6 remoteproc 也不会启动，这块内存一次都不会被读写。
+#        删掉后 MemTotal 从 405MB 左右涨到 460MB 左右。
+#        !! 将来若要启用 WiFi，必须删掉本段，否则 Q6 固件没有可用的 DDR。
+#    (2) USB2/USB3 + qusb/ssphy、sdhc：板子上没贴片，现在只是白 probe。
+#        上一组内核配置已经把驱动本身关掉，这里再把 DT 节点关掉，
+#        避免出现"节点 okay 但没有驱动"的悬挂状态。
+# ------------------------------------------------------------
+DTS_M2="${SRC_DIR}/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-m2.dts"
+if [ -f "${DTS_M2}" ] && ! grep -q "zn-m2 hw-slim" "${DTS_M2}"; then
+	echo "==> DTS 裁剪: 删除 q6_region(55MB) + 关闭未贴片 USB/SD"
+	cat >>"${DTS_M2}" <<'DTS_EOF'
+
+/* zn-m2 hw-slim begin */
+/*
+ * 55MB q6_region（WCSS/Q6 WiFi 固件专用 DDR）在本固件里没有使用者：
+ * ath11k 全套未编入，Q6 remoteproc 也不会启动。它是 no-map 预留，
+ * 启动后无法回收，只能在这里删掉，把那 55MB 还给 Linux。
+ * 若将来要启用 WiFi，必须删除本段。
+ */
+/ {
+	reserved-memory {
+		/delete-node/ memory@4ab00000;
+	};
+};
+
+&q6v5_wcss {
+	status = "disabled";
+	/delete-property/ memory-region;
+};
+
+/* 未贴片的 USB2 / USB3 与 SD 控制器 */
+&usb2 { status = "disabled"; };
+&usb3 { status = "disabled"; };
+&qusb_phy_0 { status = "disabled"; };
+&qusb_phy_1 { status = "disabled"; };
+&ssphy_0 { status = "disabled"; };
+&sdhc { status = "disabled"; };
+/* zn-m2 hw-slim end */
+DTS_EOF
+else
+	echo "==> DTS 裁剪: 已应用（或未找到 ipq6000-m2.dts），跳过"
+fi
+
+# ------------------------------------------------------------
+# 5. 版本号带上构建时间，方便回滚时区分固件
 # ------------------------------------------------------------
 BUILD_DATE="$(date +%Y%m%d)"
 SRC_SHA="$(git -C "${SRC_DIR}" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)"

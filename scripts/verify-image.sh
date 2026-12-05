@@ -132,6 +132,36 @@ else
 fi
 
 echo | tee -a "${REPORT}"
+echo "## 6. 硬件裁剪（55MB q6_region / USB / SD）" | tee -a "${REPORT}"
+if [ -n "${KCONF}" ]; then
+	for sym in CONFIG_USB_SUPPORT CONFIG_MMC CONFIG_SCSI; do
+		if grep -qx "# ${sym} is not set" "${KCONF}"; then
+			check "${sym} 已关闭" ok
+		else
+			check "${sym} 已关闭" fail "内核里仍然编入"
+		fi
+	done
+else
+	check "内核 .config" fail "未找到，无法核对裁剪项"
+fi
+
+DTB="$(ls "${SRC_DIR}"/build_dir/target-*/linux-*/linux-*/arch/arm64/boot/dts/qcom/ipq6000-m2.dtb 2>/dev/null | head -1)"
+if [ -n "${DTB}" ] && [ -x "$(command -v fdtget || echo /nonexistent)" ]; then
+	if fdtget -l "${DTB}" /reserved-memory 2>/dev/null | grep -q "4ab00000"; then
+		check "q6_region 已删除" fail "DTB 里仍有 55MB 预留"
+	else
+		check "q6_region 已删除" ok "55MB 已还给 Linux"
+	fi
+	if [ "$(fdtget -t s "${DTB}" /soc@0/remoteproc@cd00000 status 2>/dev/null)" = "disabled" ]; then
+		check "Q6 remoteproc 已关闭" ok
+	else
+		check "Q6 remoteproc 已关闭" fail "status 不是 disabled"
+	fi
+else
+	echo "  [SKIP] DTB 裁剪核对            未找到 dtb 或 fdtget" | tee -a "${REPORT}"
+fi
+
+echo | tee -a "${REPORT}"
 if [ "${FAIL}" -eq 0 ]; then
 	echo "结论: 全部静态检查通过。" | tee -a "${REPORT}"
 	echo "运行时性能/稳定性请在设备上执行: znm2-selftest quick / znm2-selftest soak 60" | tee -a "${REPORT}"
