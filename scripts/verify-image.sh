@@ -81,7 +81,7 @@ if [ ! -f "${MANIFEST}" ]; then
 	check "manifest 存在" fail "未找到 build.manifest"
 else
 	check "manifest 存在" ok
-	for spec in "sing-box:1.13.13" "lucky:2.27.2" "zerotier:1.14.2"; do
+	for spec in "sing-box:1.12.25" "lucky:2.27.2" "zerotier:1.14.2"; do
 		name="${spec%%:*}"
 		want="${spec##*:}"
 		got="$(awk -v n="${name}" '$1==n{print $3; exit}' "${MANIFEST}")"
@@ -90,6 +90,29 @@ else
 			*) check "${name} 版本" fail "期望 ${want}, 实际 ${got:-未找到}" ;;
 		esac
 	done
+
+	# ---- sing-box 与 luci-app-homeproxy 的兼容性 ----
+	# sing-box 1.13.0 起，inbound 里的 sniff / sniff_override_destination /
+	# domain_strategy 从"deprecated 警告"变成**硬报错**（option/inbound.go）：
+	#   legacy inbound fields are deprecated in sing-box 1.11.0 and removed in 1.13.0
+	# 而本分支的 homeproxy（26.328）给每个 inbound 都写 sniff，于是
+	# sing-box check 失败 → init.d/homeproxy 拒绝启动 → HomeProxy 页面一直转圈。
+	# 这一条盯的就是"又把 sing-box 升上去"的情况。
+	SB_VER="$(awk '$1=="sing-box"{print $3; exit}' "${MANIFEST}")"
+	GEN="${ROOTFS}/etc/homeproxy/scripts/generate_client.uc"
+	if [ -n "${SB_VER}" ] && [ -f "${GEN}" ]; then
+		legacy="$(grep -cE "^\s*sniff:\s*true|sniff_override_destination:" "${GEN}" 2>/dev/null || true)"
+		if awk -v v="${SB_VER}" 'BEGIN{split(v,p,"-"); split(p[1],q,"."); exit !(q[1]>1 || (q[1]==1 && q[2]>=13))}'; then
+			if [ "${legacy}" -gt 0 ]; then
+				check "sing-box/homeproxy 兼容" fail \
+					"sing-box ${SB_VER} 会拒绝 homeproxy 生成的旧 inbound 字段（${legacy} 处 sniff），homeproxy 起不来"
+			else
+				check "sing-box/homeproxy 兼容" ok "sing-box ${SB_VER} + 新式 route action"
+			fi
+		else
+			check "sing-box/homeproxy 兼容" ok "sing-box ${SB_VER} 仍接受旧 inbound 字段（${legacy} 处，仅告警）"
+		fi
+	fi
 fi
 
 echo | tee -a "${REPORT}"

@@ -5,9 +5,22 @@
 # 为什么要锁：上游 feeds 一直在滚，新版本功能多但内存占用也涨。
 # 这台机器只有 512MB 内存、跑的是家庭主路由，稳定 > 新。
 #
-#   sing-box / homeproxy : 1.13.13（HomeProxy 已验证的组合）
+#   sing-box             : 1.12.25（**不能升到 1.13**，原因见下）
 #   lucky                : 2.27.2（feed 由 diy.sh 钉在对应提交上）
 #   zerotier             : 1.14.2（1.x 里最后一条长期稳定线，比 1.16 轻）
+#
+# 【sing-box 为什么必须停在 1.12.x】
+#   本分支的 luci-app-homeproxy（26.328）生成配置时，会给每个 inbound
+#   都写上旧字段 sniff / sniff_override_destination（generate_client.uc 里 4 处）。
+#   sing-box 1.13.0 起，option/inbound.go 里这段是**硬报错**而不是警告：
+#     legacy inbound fields are deprecated in sing-box 1.11.0 and removed in
+#     sing-box 1.13.0, checkout migration: .../#migrate-legacy-inbound-fields-to-rule-actions
+#   → 生成出来的 sing-box-c.json 连 `sing-box check` 都过不了，
+#     init.d/homeproxy 直接拒绝启动，LuCI 的 HomeProxy 页面一直转圈。
+#   1.12.25 只是在日志里提示 deprecated，配置照常能用。
+#   上游 master 的 homeproxy 已经把 sniff 改成 route 的 action: 'sniff'，
+#   等他们把 25.12 分支也改完，才能再考虑升 1.13。
+#   verify-image.sh 里有一道静态检查会盯住这个组合。
 #
 # 用法: bash scripts/pin-versions.sh openwrt
 # ============================================================
@@ -17,8 +30,8 @@ SRC_DIR="${1:-openwrt}"
 BOOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FAIL=0
 
-SING_BOX_VER="1.13.13"
-SING_BOX_HASH="38d6570738445c07497423dd05ac2a62276f00d9259f765bc843cac3365df324"
+SING_BOX_VER="1.12.25"
+SING_BOX_HASH="881435f07b5ab8170ccf3cb69e87130759521dc0ed1ae4bfeacbe7772a93a158"
 
 ZEROTIER_VER="1.14.2"
 ZEROTIER_HASH="c2f64339fccf5148a7af089b896678d655fbfccac52ddce7714314a59d7bddbb"
