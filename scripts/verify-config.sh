@@ -33,6 +33,9 @@ note_kernel() {
 #   a) 没被显式选成 =y（=y 必进镜像）
 #   b) 不在 target 的 DEFAULT_PACKAGES 里（在那里面 =m 也进镜像）
 TARGET_MK="${TARGET_MK:-target/linux/qualcommax/Makefile}"
+if [ ! -f "${TARGET_MK}" ]; then
+	echo "  [警告] 找不到 ${TARGET_MK}：DEFAULT_PACKAGES 检查被跳过（上游可能改了目录结构）"
+fi
 default_pkgs_block() {
 	awk '/^[[:space:]]*DEFAULT_PACKAGES/ {f=1} f {print; if ($0 !~ /\\[[:space:]]*$/) f=0}' \
 		"${TARGET_MK}" 2>/dev/null
@@ -78,9 +81,14 @@ on PACKAGE_kmod-qca-nss-ecm
 on PACKAGE_kmod-qca-nss-drv-pppoe
 on PACKAGE_nss-firmware-ipq60xx
 
-echo "-- 5. 运行时依赖"
+echo "-- 5. 运行时依赖（homeproxy / sing-box 实际需要的）"
 on PACKAGE_kmod-tun
 on PACKAGE_kmod-nft-tproxy
+on PACKAGE_kmod-inet-diag
+on PACKAGE_ucode-mod-digest
+on PACKAGE_firewall4
+# dnsmasq-full 才有 nftset，缺了 homeproxy 的域名分流会静默失效
+on PACKAGE_dnsmasq-full
 
 echo "-- 6. 必须关闭的项目"
 echo "   [内核]（仅提示，编译结束后由 verify-image 判定）"
@@ -102,10 +110,42 @@ off_pkg PACKAGE_kmod-usb-storage-uas
 off_pkg PACKAGE_kmod-scsi-core
 off_pkg PACKAGE_automount
 
+# ---- 7. sing-box 与 homeproxy 的版本兼容（**编译前就能判定**）------
+# sing-box 1.13.0 起对 inbound 里的 sniff / sniff_override_destination
+# 是硬报错（option/inbound.go），而本分支 homeproxy 26.328 的生成器
+# 给每个 inbound 都写这些字段 → sing-box check 失败 → homeproxy 起不来。
+# 放在这里查，是因为 feeds 已经装好了，而编译还要再等 40 分钟：
+# 版本不合就该立刻停下，而不是编完刷机才发现。
+echo "-- 7. sing-box / homeproxy 兼容性"
+SB_MK="feeds/packages/net/sing-box/Makefile"
+HP_GEN="feeds/luci/applications/luci-app-homeproxy/root/etc/homeproxy/scripts/generate_client.uc"
+if [ ! -f "${SB_MK}" ]; then
+	echo "  [警告] 未找到 ${SB_MK}（feed 结构变了？），跳过兼容性检查"
+elif [ ! -f "${HP_GEN}" ]; then
+	echo "  [警告] 未找到 ${HP_GEN}（homeproxy 换包名了？），跳过兼容性检查"
+else
+	SB_VER="$(sed -n 's/^PKG_VERSION:=//p' "${SB_MK}" | head -1)"
+	LEGACY="$(grep -cE "^[[:space:]]*sniff:[[:space:]]*true|sniff_override_destination:" "${HP_GEN}" 2>/dev/null || true)"
+	# 版本 >= 1.13 ?
+	if awk -v v="${SB_VER}" 'BEGIN{split(v,p,"-"); split(p[1],q,"."); exit !(q[1]>1 || (q[1]==1 && q[2]>=13))}'; then
+		if [ "${LEGACY}" -gt 0 ]; then
+			echo "  [不兼容] sing-box ${SB_VER} 会拒绝 homeproxy 生成的旧 inbound 字段（生成器里 ${LEGACY} 处 sniff）"
+			echo "           → sing-box check 失败，homeproxy 起不来。把 sing-box 钉回 1.12.x（见 scripts/pin-versions.sh）"
+			FAIL=1
+		else
+			echo "  OK   sing-box ${SB_VER} + 新式 route action"
+		fi
+	else
+		echo "  OK   sing-box ${SB_VER} 仍接受旧 inbound 字段（${LEGACY} 处，仅告警）"
+	fi
+fi
+
 echo
 if [ "${FAIL}" -ne 0 ]; then
-	echo "==> 配置校验失败：上面 '仍在 DEFAULT_PACKAGES' 的条目要去 scripts/diy.sh 的 DEFAULT_PKGS_DROP 里补名字；"
-	echo "    其余条目说明上游改了包名或依赖关系，按提示修 scripts/verify-config.sh。"
+	echo "==> 配置校验失败，按上面的提示修："
+	echo "    - '仍在 DEFAULT_PACKAGES' → 往 scripts/diy.sh 的 DEFAULT_PKGS_DROP 里补包名"
+	echo "    - '不兼容' → 改 scripts/pin-versions.sh 里的版本"
+	echo "    - '缺失/未启用' → 上游改包名了，改 configs/ 或本脚本"
 	exit 1
 fi
 

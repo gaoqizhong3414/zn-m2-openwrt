@@ -71,7 +71,7 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 
 | 插件 | 锁定版本 | 理由 |
 | --- | --- | --- |
-| sing-box（homeproxy 内核） | **1.13.13** | 与当前 homeproxy 配置生成逻辑配套的验证组合 |
+| sing-box（homeproxy 内核） | **1.12.25** | **不能升 1.13**：1.13 起对 inbound 里的 `sniff` 是硬报错，而本分支 homeproxy 26.328 的配置生成器还在写这些字段 → `sing-box check` 失败、homeproxy 起不来。1.12.25 与 feed 自带版本一致，只打 deprecation 警告 |
 | lucky | **2.27.2** | 3.x 内核更大更吃内存；lucky feed 同时钉在对应提交 `c173056`，LuCI 也一起回退 |
 | zerotier | **1.14.2** | 1.x 里最后一条长期稳定线，比 1.16 轻；补丁已适配（见下） |
 
@@ -337,7 +337,7 @@ files/                           # 直接叠加进固件的文件（主机名/�
 成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
 
 ```
-sing-box           1.13.13-r1
+sing-box           1.12.25-r1
 lucky              2.27.2-r1
 luci-app-lucky     2.2.2-r1
 zerotier           1.14.2-r1

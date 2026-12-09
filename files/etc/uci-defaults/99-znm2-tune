@@ -20,8 +20,10 @@ EOF
 
 # ---------- 网络内核参数调优 ----------
 # BBR：高丢包/高延迟下比 cubic 吞吐更好，千兆家宽跑满更稳
-modprobe tcp_bbr 2>/dev/null || true
-[ -d /etc/modules.d ] && echo "tcp_bbr" >/etc/modules.d/99-tcp-bbr
+# 注意：本内核 CONFIG_TCP_CONG_BBR=y，是**编进内核**的，没有 tcp_bbr.ko。
+# 所以不要写 modprobe，也不要往 /etc/modules.d 里塞（每次开机会
+# "failed to find module" 报错，纯属噪音）。上一版有，这里删掉。
+[ -f /etc/modules.d/99-tcp-bbr ] && rm -f /etc/modules.d/99-tcp-bbr
 
 add_sysctl() {
 	# 幂等：已经写过就不重复追加

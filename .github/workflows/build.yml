@@ -31,7 +31,8 @@ permissions:
 
 concurrency:
   group: build-zn-m2
-  cancel-in-progress: false
+  # 新提交直接取消旧构建：脚本改错时不必等上一轮 45 分钟跑完再排队
+  cancel-in-progress: true
 
 env:
   TZ: Asia/Shanghai
@@ -257,8 +258,11 @@ jobs:
           # kconfig 遇到"新出现的 choice/符号"时会尝试交互询问，CI 没有 tty 会
           # 读到 EOF 直接失败（syncconfig Error 1）。这里用默认值自动回答，
           # 避免整轮编译因为一个配置提示白跑；真正的配置错误仍会在编译阶段暴露。
+          # 正常构建不写 V=s：完整日志 20MB+ 会被 GitHub 折叠成
+          # "This step has been truncated…"，出问题时反而看不到失败原因。
+          # 只有失败重试时才开 V=s，那时日志量小、看得清楚。
           set +e
-          yes '' 2>/dev/null | make -j"$(nproc)" V=s
+          yes '' 2>/dev/null | make -j"$(nproc)"
           rc=$?
           if [ $rc -ne 0 ]; then
             echo "!! 并行编译失败（rc=$rc），改用单线程重试（会打印详细原因）"
@@ -294,6 +298,11 @@ jobs:
           bash ../scripts/verify-image.sh . "$OUT"
           if grep -q '\[FAIL\]' "$OUT/TEST-REPORT.txt" 2>/dev/null; then
             echo "::warning::静态验证存在失败项，详见 TEST-REPORT.txt（不阻塞发布）"
+          fi
+          # 例外：sing-box 与 homeproxy 不兼容 → 刷上去代理直接起不来，必须中止
+          if grep -qE '\[FAIL\].*sing-box/homeproxy' "$OUT/TEST-REPORT.txt" 2>/dev/null; then
+            echo "::error::sing-box 与 homeproxy 不兼容，已中止发布（详见 TEST-REPORT.txt）"
+            exit 1
           fi
 
           ( cd "$OUT" && sha256sum ./* > SHA256SUMS.txt )
