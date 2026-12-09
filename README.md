@@ -325,14 +325,14 @@ files/                           # 直接叠加进固件的文件（主机名/�
 
 | 项目 | 值 |
 | --- | --- |
-| Release | [`zn-m2-2026.12.05-7c3dc56-15`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.05-7c3dc56-15) |
-| 源码 commit | `7c3dc56`（LibWrt `25.12-nss`） |
+| Release | [`zn-m2-2026.12.09-5bf2083-18`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.09-5bf2083-18) |
+| 源码 commit | `5bf2083`（LibWrt `25.12-nss`，比上一版的 `7c3dc56` 前进了 4 天） |
 | 内核 | 6.12.118，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
 | 默认主题 | **Argon 3.1.4**（`luci-theme-argon`） |
-| factory.ubi | **35.50 MB** |
-| sysupgrade.bin | **34.14 MB** |
-| 静态验证 | `TEST-REPORT.txt`：**26 项全部 PASS**，含 55MB `q6_region` 已删、Q6 remoteproc 已关、`CONFIG_SCSI/USB_SUPPORT/MMC` 均关闭、ath11k/wpad/usb3 未安装 |
-| 构建耗时 | **43 分钟**（-12 是 1 小时 31 分；移除 12 个无用包后的直接收益） |
+| factory.ubi | **34.75 MB** |
+| sysupgrade.bin | **33.39 MB** |
+| 静态验证 | `TEST-REPORT.txt`：**27 项全部 PASS**，含 55MB `q6_region` 已删、Q6 remoteproc 已关、`CONFIG_SCSI/USB_SUPPORT/MMC` 均关闭、ath11k/wpad/usb3 未安装、**sing-box 1.12.25 与 homeproxy 兼容** |
+| 构建耗时 | **50 分钟**（上游源码前进到 `5bf2083`，全量重编；不含上游更新的轮次约 43 分钟） |
 
 成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
 
@@ -352,6 +352,10 @@ luci-app-homeproxy 26.328.11195~289da3f
 > -11 相对 -10 只修了自检脚本（内存单位、4 核判读）和验证脚本的模块命名，
 > 镜像大小与功能完全一致。报告里的 NSS 模块清单可直接核对：`qca-nss-dp.ko`、
 > `qca-nss-drv.ko`、`ecm.ko`、`qca-nss-pppoe.ko` 共 25 个。
+>
+> -18 修的是**代理**：上一版把 sing-box 钉到 1.13.13，而 homeproxy 26.328 生成的配置
+> 还在用 `sniff` / `sniff_override_destination` 这些 1.13 已**硬删除**的 inbound 字段，
+> `sing-box check` 直接失败 → homeproxy 起不来、状态页一直转圈。现已回退到 1.12.25。
 >
 > -15 相对 -11 是硬件裁剪版：DT 删掉 55MB `q6_region`（刷入后 `MemTotal`
 > 应从 414824 kB 涨到 47 万 kB 左右）、Q6 remoteproc 置 disabled、
