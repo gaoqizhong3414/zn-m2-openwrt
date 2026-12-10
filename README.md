@@ -1,7 +1,8 @@
 # ZN-M2 OpenWrt 固件（兆能 M2 / IPQ6000 / 512MB）
 
-给**兆能 M2（ZN-M2，与和目 CMIOT AX18 同硬件）**定制的 OpenWrt 自动编译仓库：
+给**兆能 M2（ZN-M2，与和目 CMIOT AX18 同硬件）**定制的 OpenWrt 固件编译仓库：
 GitHub Actions 一键出固件，**满血 NSS 硬件加速、无 WiFi、无 USB、只带 5 个必需插件**。
+源码、全部 feeds 和插件版本均锁定，只在手动确认后才变更，追求长期稳定可复现。
 
 ---
 
@@ -32,8 +33,9 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 2. 合入了 qosmio / JiaY-shi 的 **NSS 满血支持**，PPPoE、VLAN、桥接都能卸载到 NSS；
 3. 插件层直接用 **ImmortalWrt 的 luci / packages**，所以 homeproxy 这类插件是原生的。
 
-> ⚠️ 该分支是滚动更新的开发分支（跟 OpenWrt 25.12）。**固件用稳了之后，请把当时的 commit 号
-> 记下来**，以后要复现同一版固件，在手动触发时填进 `source_commit` 即可，不受上游更新影响。
+> 当前默认固定到已通过完整构建和真机验证的 **`5bf208336d6031b376f0353e1c137b9201f59a7d`**，
+> 不会跟随 `25.12-nss` 分支自动前进。只有手动修改 `source_commit` 才会更换源码；
+> 更换后应先作为测试版验证，不要直接替换家里正在稳定运行的主路由固件。
 
 ### 关掉的东西（都是有意为之）
 
@@ -66,14 +68,22 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 
 ### 插件版本：钉在稳定线，不追新
 
-上游 feeds 一直在滚，新版功能多但内存也涨。512MB 的机器当主路由，稳定比新重要，
-所以 `scripts/pin-versions.sh` 会在编译前把版本改死（改完还会做硬校验，对不上直接失败）：
+上游 feeds 一直在滚，新版功能多但内存也涨。512MB 的机器当主路由，稳定比新重要。
+这里采用两层锁定：`scripts/feeds.lock` 固定全部 feeds 的完整 commit，
+`scripts/pin-versions.sh` 再固定需要停留在旧稳定线的软件版本，并在编译前逐项硬校验。
+任一项不一致都会直接停止，不会悄悄编出“最新插件版”。
 
-| 插件 | 锁定版本 | 理由 |
+| 插件/组件 | 锁定版本或提交 | 说明 |
 | --- | --- | --- |
-| sing-box（homeproxy 内核） | **1.12.25** | **不能升 1.13**：1.13 起对 inbound 里的 `sniff` 是硬报错，而本分支 homeproxy 26.328 的配置生成器还在写这些字段 → `sing-box check` 失败、homeproxy 起不来。1.12.25 与 feed 自带版本一致，只打 deprecation 警告 |
-| lucky | **2.27.2** | 3.x 内核更大更吃内存；lucky feed 同时钉在对应提交 `c173056`，LuCI 也一起回退 |
-| zerotier | **1.14.2** | 1.x 里最后一条长期稳定线，比 1.16 轻；补丁已适配（见下） |
+| homeproxy | **26.328.11195~289da3f** | LuCI feed 固定到 `4b4ebd8`，沿用真机验证过的组合 |
+| sing-box（homeproxy 内核） | **1.12.25** | **不能升 1.13**：该 homeproxy 仍生成旧 `sniff` 字段，1.13 会拒绝配置并导致服务无法启动 |
+| lucky | **2.27.2** | 3.x 内核更大更吃内存；lucky feed 固定到 `c173056`，LuCI 也一起回退 |
+| zerotier | **1.14.2** | 采用较轻的旧稳定线，补丁已适配（见下） |
+| UPnP / miniupnpd | **2.3.9-r2** | 随 packages feed `edfb777` 固定，不自动升级 |
+| cpufreq | 随源码 `5bf2083` 固定 | 默认 `schedutil`，不超频 |
+
+全部 feeds 的提交见 [`scripts/feeds.lock`](scripts/feeds.lock)，Release 也会附带该文件和
+`feeds.buildinfo`，便于准确复现。
 
 两个坑已经在脚本里处理掉：
 
@@ -85,8 +95,8 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 编译完成后，`整理产物` 会打印成品 manifest 里这几个包的真实版本，并随 Release 一起上传
 `build.manifest`——装到机器上再 `apk list` 也能对上，不存在"以为降了其实没降"。
 
-想换版本：改 `scripts/pin-versions.sh` 里的版本号和 hash（hash 用 `sha256sum` 算源码包即可），
-重新跑一次 Actions。
+想换版本：同时审查并修改 `scripts/feeds.lock`、`scripts/pin-versions.sh` 的版本号和 hash
+（hash 用 `sha256sum` 算源码包即可），重新跑一次 Actions；不建议只改其中一处。
 
 ---
 
@@ -109,18 +119,22 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 2. `Actions` → `Build ZN-M2 Firmware` → `Run workflow`；
 3. 等 1.5~2.5 小时（首次无缓存最慢），产物在 **Releases** 里，Artifact 里也留 15 天。
 
-触发方式有三种：手动、每周一 03:00 定时、以及改动 `configs/ scripts/ files/ patches/` 后 push。
+触发方式有两种：手动，以及改动 `configs/ scripts/ files/ patches/ .github/workflows/` 后 push。
+**没有定时构建，也不会自动更新插件**。push 只是复建 `scripts/feeds.lock` 中的同一套版本。
 
-**想要可复现的固件**：第一次成功后，把 Release 说明里的 commit 号抄下来，以后手动触发时填进
-`source_commit`，就永远编译出同一版。
+**默认可复现**：`source_commit` 已填好真机验证过的 `5bf2083`，通常不需要修改。
+只有明确准备测试新源码时才改它；插件/feeds 版本则在前述两个锁定文件中维护。
 
 ### 方式 B：本地编译（Linux）
 
 ```bash
 git clone -b 25.12-nss --depth 1 https://github.com/LiBwrt/LibWrt.git openwrt
+git -C openwrt fetch --depth 1 origin 5bf208336d6031b376f0353e1c137b9201f59a7d
+git -C openwrt checkout --detach FETCH_HEAD
 cd openwrt
-bash /path/to/this/repo/scripts/diy.sh .          # 追加 lucky 源 + 覆盖层 + 内核调优
+bash /path/to/this/repo/scripts/diy.sh .          # 锁定 feeds + 覆盖层 + 内核调优
 ./scripts/feeds update -a && ./scripts/feeds install -a
+bash /path/to/this/repo/scripts/pin-versions.sh . # 校验 feeds 并锁定旧稳定线插件
 cp /path/to/this/repo/configs/zn-m2-512m.config .config
 make defconfig
 bash /path/to/this/repo/scripts/verify-config.sh .config
@@ -282,7 +296,8 @@ uci commit firewall && /etc/init.d/firewall restart
 - **温度**：无 WiFi 版本满载一般 50~60℃；夏天弱电箱里超过 75℃ 建议加个小风扇。
 - **不要装**：docker、adguardhome、mwan3、多拨插件 —— 512MB 内存 + 128MB flash 玩这些只会变卡变不稳。
 - **备份**：每周或每次改配置后「系统 → 备份/升级 → 生成备份」，出问题 3 分钟回滚。
-- **升级策略**：只跟 Release，不追每天的定时构建；升级前看一眼 Release 里的 commit 说明。
+- **升级策略**：仓库不设定时构建、不自动追新，只在你手动修改锁定版本并确认后才出新 Release；
+  升级前看一眼 Release 里的 commit 与 `feeds.lock` 说明，稳定版不必频繁更换。
 
 ---
 
@@ -363,7 +378,9 @@ luci-app-homeproxy 26.328.11195~289da3f
 > 并从 `DEFAULT_PACKAGES` 摘掉 12 个用不上的包。镜像只小 0.12 MB —— 因为这些包
 > 本来就没进镜像（`=m` 只是编出 .ipk），真正的收益是内核精简和编译时间减半。
 
-复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 填 `7c3dc56`。
+复现同一版：Actions → Build ZN-M2 Firmware → Run workflow → `source_commit` 保持默认的
+`5bf208336d6031b376f0353e1c137b9201f59a7d` 即可；插件与 feeds 版本由
+`scripts/feeds.lock` / `scripts/pin-versions.sh` 固定，无需填写。
 
 ## 十一、免责
 

@@ -1,0 +1,11 @@
+# ZN-M2 stable feed lock (release zn-m2-2026.12.09-5bf2083-18)
+# Format: feed-name repository-url full-git-commit
+# Update only after reviewing and testing a new combination.
+packages https://github.com/immortalwrt/packages.git edfb777ba8f968e7b937bc887ec9016441145f1a
+luci https://github.com/immortalwrt/luci.git 4b4ebd805036409f37529d20c604cd795fa762b8
+nss_packages https://github.com/laipeng668/nss-packages.git f9cb6823d1f182990a3bf508af0999ce3f241305
+sqm_scripts_nss https://github.com/qosmio/sqm-scripts-nss.git 4b4ed8639229be5e70cf94b73cdf7dbc09e66d5d
+routing https://github.com/openwrt/routing.git bfe1c696846e6c5bf69df97d155f639879cf9729
+telephony https://github.com/openwrt/telephony.git c58ec5a6703966dcccb53d0919698c8aba3a9ef5
+video https://github.com/openwrt/video.git 094bf58da6682f895255a35a84349a79dab4bf95
+lucky https://github.com/gdy666/luci-app-lucky.git c1730565c6df4ab30d345cf73584f03f5cc7bc8f

@@ -2,21 +2,19 @@ name: Build ZN-M2 Firmware
 
 # 触发方式：
 #   1) 手动：Actions → Build ZN-M2 Firmware → Run workflow
-#   2) 每周一 03:00 (UTC+8) 自动编译一版，方便跟上游修 bug
-#   3) 改动了 configs/ scripts/ files/ 后 push 自动编译
+#   2) 改动了 configs/ scripts/ files/ patches/ 后 push，复建锁定版本
+# 不设置定时构建：源码与全部 feeds 均已锁定，不会自动追随上游更新。
 on:
   workflow_dispatch:
     inputs:
       source_commit:
-        description: '锁定源码 commit（留空则跟随分支最新；固件稳定后建议填上，保证可复现）'
-        required: false
-        default: ''
+        description: '源码 commit；默认是已通过真机验证的 5bf2083，升级前请单独测试'
+        required: true
+        default: '5bf208336d6031b376f0353e1c137b9201f59a7d'
       create_release:
         description: '构建成功后发布到 Releases'
         type: boolean
         default: true
-  schedule:
-    - cron: '0 19 * * 0'
   push:
     branches: [main]
     paths:
@@ -41,7 +39,8 @@ env:
   # 且插件基于 immortalwrt 的 luci/packages
   SOURCE_REPO: https://github.com/LiBwrt/LibWrt.git
   SOURCE_BRANCH: 25.12-nss
-  SOURCE_COMMIT: ${{ inputs.source_commit }}
+  # push 触发时 inputs.source_commit 为空，这里回退到已验证的稳定提交。
+  SOURCE_COMMIT: ${{ inputs.source_commit || '5bf208336d6031b376f0353e1c137b9201f59a7d' }}
   CONFIG_FILE: configs/zn-m2-512m.config
   DEVICE_PREFIX: qualcommax/ipq60xx
 
@@ -293,6 +292,9 @@ jobs:
           cp "$BIN"/sha256sums "$OUT"/ 2>/dev/null || true
           cp .config "$OUT"/build.config
           cp "$BIN"/*.manifest "$OUT"/build.manifest 2>/dev/null || true
+          cp "$BIN"/feeds.buildinfo "$OUT"/feeds.buildinfo 2>/dev/null || true
+          cp "$BIN"/version.buildinfo "$OUT"/version.buildinfo 2>/dev/null || true
+          cp scripts/feeds.lock "$OUT"/feeds.lock
 
           echo "==> 固件内容静态验证（主题 / 插件版本 / BBR / NSS / 无 WiFi）"
           bash ../scripts/verify-image.sh . "$OUT"

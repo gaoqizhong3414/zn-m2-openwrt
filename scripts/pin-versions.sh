@@ -94,6 +94,29 @@ else
 	FAIL=1
 fi
 
+# ------------------------------------------------------------
+# feeds 完整性：实际 clone 的 commit 必须与 feeds.lock 完全一致。
+# 这一步防止分支名误写、feed 重定向或手工改动导致静默追新。
+# ------------------------------------------------------------
+echo "==> 校验 feeds 锁定提交"
+FEEDS_LOCK="${BOOT_DIR}/scripts/feeds.lock"
+while read -r feed_name feed_url feed_pin; do
+	case "${feed_name}" in ''|'#'*) continue ;; esac
+	FEED_DIR="${SRC_DIR}/feeds/${feed_name}"
+	if [ ! -d "${FEED_DIR}/.git" ]; then
+		echo "  [失败] ${feed_name}: feed 目录不存在"
+		FAIL=1
+		continue
+	fi
+	ACTUAL_PIN="$(git -C "${FEED_DIR}" rev-parse HEAD)"
+	if [ "${ACTUAL_PIN}" != "${feed_pin}" ]; then
+		echo "  [失败] ${feed_name}: 期望 ${feed_pin}，实际 ${ACTUAL_PIN}"
+		FAIL=1
+	else
+		echo "  OK   ${feed_name} @ ${ACTUAL_PIN}"
+	fi
+done <"${FEEDS_LOCK}"
+
 echo "==> 当前插件版本"
 for f in "${SRC_DIR}/feeds/packages/net/sing-box/Makefile" \
 	"${SRC_DIR}/feeds/packages/net/zerotier/Makefile" \
