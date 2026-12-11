@@ -45,4 +45,15 @@ for svc in wpad hostapd; do
 	[ -f "/etc/init.d/${svc}" ] && /etc/init.d/${svc} disable 2>/dev/null
 done
 
+# ---------- 强制 LAN 下发 DHCP（关键） ----------
+# dnsmasq 起 DHCP 前会先探测接口上有没有别的 DHCP 服务器，
+# 探测到就拒绝为该接口提供服务（init 脚本原话：use 'option force 1' to override）。
+# 家里 LAN 常残留光猫 / 旧路由的 DHCP，或 ARP 探测误判，
+# 表现就是链路灯正常、电脑却一直拿不到 IP。
+# force=1 跳过这个探测；同时显式把 IPv4 DHCP 置为 server、清掉可能的 ignore。
+uci -q set dhcp.lan.force='1'
+uci -q set dhcp.lan.dhcpv4='server'
+uci -q delete dhcp.lan.ignore
+uci -q commit dhcp
+
 exit 0
