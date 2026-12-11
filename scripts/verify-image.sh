@@ -49,7 +49,9 @@ if [ -z "${ROOTFS}" ]; then
 	check "rootfs 目录" fail "未找到 build_dir/target-*/root-*"
 	echo "候选目录:" | tee -a "${REPORT}"
 	ls -d "${SRC_DIR}"/build_dir/target-* 2>/dev/null | tee -a "${REPORT}" || true
-	exit 0
+	# 找不到 rootfs 等于后面的检查全都做不了，必须让 build.yml 感知失败，
+	# 不能 exit 0 —— 上一版就是这样"检查没做也照发布"的。
+	exit 1
 fi
 
 echo "## 1. 主题与默认设置" | tee -a "${REPORT}"

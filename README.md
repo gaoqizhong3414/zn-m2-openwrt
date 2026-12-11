@@ -342,7 +342,7 @@ files/                           # 直接叠加进固件的文件（主机名/�
 | --- | --- |
 | Release | [`zn-m2-2026.12.09-5bf2083-18`](https://github.com/gaoqizhong3414/zn-m2-openwrt/releases/tag/zn-m2-2026.12.09-5bf2083-18) |
 | 源码 commit | `5bf2083`（LibWrt `25.12-nss`，比上一版的 `7c3dc56` 前进了 4 天） |
-| 内核 | 6.12.118，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
+| 内核 | 6.12.120，`CONFIG_TCP_CONG_BBR=y` / `CONFIG_DEFAULT_BBR=y` / `CONFIG_NET_SCH_FQ=y` |
 | 默认主题 | **Argon 3.1.4**（`luci-theme-argon`） |
 | factory.ubi | **34.75 MB** |
 | sysupgrade.bin | **33.39 MB** |
@@ -357,7 +357,7 @@ lucky              2.27.2-r1
 luci-app-lucky     2.2.2-r1
 zerotier           1.14.2-r1
 luci-theme-argon   3.1.4-r20261113
-luci-app-homeproxy 26.328.11195~289da3f
+luci-app-homeproxy 26.341.31759~4b4ebd8
 ```
 
 这一版比 -7 大约 0.3 MB，主要是 Argon 主题和内置的 `znm2-selftest`；

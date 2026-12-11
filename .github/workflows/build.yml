@@ -127,13 +127,27 @@ jobs:
         timeout-minutes: 30
         run: |
           set -e
-          git clone --depth 1 -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt
-          cd openwrt
           if [ -n "${SOURCE_COMMIT}" ]; then
             echo "==> 锁定到 commit ${SOURCE_COMMIT}"
-            git fetch --depth 1 origin "${SOURCE_COMMIT}"
-            git checkout --detach FETCH_HEAD
+            # 优先浅 fetch（快）；失败就整体改用全量 clone（可靠）。
+            # 7 位短 SHA 在浅克隆下必失败（run 48478269979，3 秒就挂）；
+            # 完整 40 位 SHA 通常能成功，但不保证，所以留一条回退路径。
+            if git clone --depth 1 -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt \
+               && git -C openwrt fetch --depth 1 origin "${SOURCE_COMMIT}" \
+               && git -C openwrt checkout --detach FETCH_HEAD; then
+              echo "    （浅 fetch 成功）"
+            else
+              echo "!! 浅 fetch 失败，改用全量 clone"
+              rm -rf openwrt
+              git clone "$SOURCE_REPO" openwrt
+              git -C openwrt checkout --detach "${SOURCE_COMMIT}"
+            fi
+            cd openwrt
+          else
+            git clone --depth 1 -b "$SOURCE_BRANCH" "$SOURCE_REPO" openwrt
+            cd openwrt
           fi
+          echo "==> 实际源码 commit: $(git rev-parse HEAD)"
           echo "SRC_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           echo "SRC_MSG=$(git log -1 --pretty=%s | tr -d '\n')" >> "$GITHUB_ENV"
           echo "KERNEL_VER=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/qualcommax/Makefile)" >> "$GITHUB_ENV"
@@ -298,12 +312,12 @@ jobs:
 
           echo "==> 固件内容静态验证（主题 / 插件版本 / BBR / NSS / 无 WiFi）"
           bash ../scripts/verify-image.sh . "$OUT"
+          # 静态验证任何 FAIL 都中止发布：主题/自检/版本/NSS/裁剪/DTB 任一失败
+          # 都说明固件不完整，放出去就是让用户白刷。上一版只对 sing-box 特判，
+          # 其余 FAIL 仅 warning，等于验证没把关。
           if grep -q '\[FAIL\]' "$OUT/TEST-REPORT.txt" 2>/dev/null; then
-            echo "::warning::静态验证存在失败项，详见 TEST-REPORT.txt（不阻塞发布）"
-          fi
-          # 例外：sing-box 与 homeproxy 不兼容 → 刷上去代理直接起不来，必须中止
-          if grep -qE '\[FAIL\].*sing-box/homeproxy' "$OUT/TEST-REPORT.txt" 2>/dev/null; then
-            echo "::error::sing-box 与 homeproxy 不兼容，已中止发布（详见 TEST-REPORT.txt）"
+            echo "::error::静态验证存在失败项，已中止发布（详见 TEST-REPORT.txt）"
+            grep '\[FAIL\]' "$OUT/TEST-REPORT.txt" || true
             exit 1
           fi
 

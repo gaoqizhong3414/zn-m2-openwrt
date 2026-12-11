@@ -10,8 +10,9 @@
 #   zerotier             : 1.14.2（1.x 里最后一条长期稳定线，比 1.16 轻）
 #
 # 【sing-box 为什么必须停在 1.12.x】
-#   本分支的 luci-app-homeproxy（26.328）生成配置时，会给每个 inbound
-#   都写上旧字段 sniff / sniff_override_destination（generate_client.uc 里 4 处）。
+#   本分支的 luci-app-homeproxy（26.3x，feeds 滚动更新）生成配置时，会给每个
+#   inbound 都写上旧字段 sniff / sniff_override_destination
+#   （截至 2026-12 的 generate_client.uc 里共 8 处）。
 #   sing-box 1.13.0 起，option/inbound.go 里这段是**硬报错**而不是警告：
 #     legacy inbound fields are deprecated in sing-box 1.11.0 and removed in
 #     sing-box 1.13.0, checkout migration: .../#migrate-legacy-inbound-fields-to-rule-actions

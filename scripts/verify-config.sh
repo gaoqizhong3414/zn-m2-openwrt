@@ -87,7 +87,10 @@ on PACKAGE_kmod-nft-tproxy
 on PACKAGE_kmod-inet-diag
 on PACKAGE_ucode-mod-digest
 on PACKAGE_firewall4
-# dnsmasq-full 才有 nftset，缺了 homeproxy 的域名分流会静默失效
+# dnsmasq-full 才带 nftset 支持，homeproxy 的域名分流靠它；缺了会静默失效。
+# 注意：homeproxy 的 LUCI_DEPENDS 只声明了 firewall4 / ucode-mod-digest，
+# 并没有直接依赖 dnsmasq-full —— 它是被 default-settings 间接拉进来的。
+# 所以 config 里显式写了 CONFIG_PACKAGE_dnsmasq-full=y 兜底，这里再校验一次。
 on PACKAGE_dnsmasq-full
 
 echo "-- 6. 必须关闭的项目"
