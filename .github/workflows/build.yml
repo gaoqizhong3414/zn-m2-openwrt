@@ -308,7 +308,10 @@ jobs:
           cp "$BIN"/*.manifest "$OUT"/build.manifest 2>/dev/null || true
           cp "$BIN"/feeds.buildinfo "$OUT"/feeds.buildinfo 2>/dev/null || true
           cp "$BIN"/version.buildinfo "$OUT"/version.buildinfo 2>/dev/null || true
-          cp scripts/feeds.lock "$OUT"/feeds.lock
+          # feeds.lock 在本仓库根的 scripts/ 下，不在 openwrt 源码里。
+          # 当前已 cd openwrt，所以要用 ../scripts（上一版写成 scripts/，
+          # 文件不存在 + set -e，导致 run 48535761305 固件编好了却卡在这一步没发布）。
+          cp ../scripts/feeds.lock "$OUT"/feeds.lock
 
           echo "==> 固件内容静态验证（主题 / 插件版本 / BBR / NSS / 无 WiFi）"
           bash ../scripts/verify-image.sh . "$OUT"
