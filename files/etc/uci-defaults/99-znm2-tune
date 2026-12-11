@@ -56,4 +56,18 @@ uci -q set dhcp.lan.dhcpv4='server'
 uci -q delete dhcp.lan.ignore
 uci -q commit dhcp
 
+# ---------- zerotier：默认放行 zt 网卡入站 ----------
+# zerotier-fw4 只在「uci 里有该 network 且 fw_allow_input=1」时才放行 zt 网卡，
+# 默认是 0 —— 于是 zerotier 显示 ONLINE、拿到 192.168.x.x，但外网访问不了管理界面。
+# 这里把所有「除官方 Earth 测试网 8056c2e21c000001 以外」的 zerotier 网络
+# 统一打开 fw_allow_input。执行时若还没在 LuCI 里加过 network，这段不会命中，
+# 配好后手动 `zerotier-fw4 -i <zt接口名>` 或重启 zerotier 即可生效。
+for _zt in $(uci show zerotier 2>/dev/null | sed -n 's/^zerotier\.\([^.]*\)\.id=.*/\1/p'); do
+	_zt_id="$(uci -q get "zerotier.${_zt}.id")"
+	[ "${_zt_id}" = "8056c2e21c000001" ] && continue
+	uci -q set "zerotier.${_zt}.enabled=1"
+	uci -q set "zerotier.${_zt}.fw_allow_input=1"
+done
+uci -q commit zerotier 2>/dev/null
+
 exit 0

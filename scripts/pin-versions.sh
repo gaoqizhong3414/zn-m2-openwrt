@@ -7,7 +7,7 @@
 #
 #   sing-box             : 1.12.25（**不能升到 1.13**，原因见下）
 #   lucky                : 2.27.2（feed 由 diy.sh 钉在对应提交上）
-#   zerotier             : 1.14.2（1.x 里最后一条长期稳定线，比 1.16 轻）
+#   zerotier             : 1.16.0（1.14.2 实测 zt 网络 OK 但外网访问不通，换 1.16.0）
 #
 # 【sing-box 为什么必须停在 1.12.x】
 #   本分支的 luci-app-homeproxy（26.3x，feeds 滚动更新）生成配置时，会给每个
@@ -34,8 +34,8 @@ FAIL=0
 SING_BOX_VER="1.12.25"
 SING_BOX_HASH="881435f07b5ab8170ccf3cb69e87130759521dc0ed1ae4bfeacbe7772a93a158"
 
-ZEROTIER_VER="1.14.2"
-ZEROTIER_HASH="c2f64339fccf5148a7af089b896678d655fbfccac52ddce7714314a59d7bddbb"
+ZEROTIER_VER="1.16.0"
+ZEROTIER_HASH="aa9de313d365bf0efb3871aaa56f2d323a08f46df47b627c4eff4f4203fa7fc5"
 
 LUCKY_VER="2.27.2"
 
@@ -64,25 +64,15 @@ echo "==> 锁定插件版本"
 pin_pkg "${SRC_DIR}/feeds/packages/net/sing-box/Makefile" "${SING_BOX_VER}" "${SING_BOX_HASH}" sing-box || FAIL=1
 
 # ------------------------------------------------------------
-# zerotier：老版本要动两处补丁
-#   0003 只针对 32 位 ARM(cortex-a7) 的 NEON 编译，aarch64 用不到，删掉；
-#   0006 在 1.16 上写的，1.14.2 的 PortMapper.cpp 格式不同，换成适配版
-#        （miniupnpc 2.2.8 的 UPNP_GetValidIGD 多两个参数，不加编不过）
+# zerotier 1.16.0：feeds 自带的 0001~0006 补丁本来就是针对 1.16 系列写的，
+# 全部适用，不需要像 1.14.2 那样删 0003 / 替换 0006：
+#   0003 把 __ARM_NEON 判断改成 __aarch64__，是**修 aarch64 的 NEON 识别**
+#        （1.16.0 的 node/Constants.hpp 第 121 行仍是旧写法，必须保留此补丁）；
+#   0006 适配 miniupnpc 2.2.8（UPNP_GetValidIGD 多两个参数），1.16.0 同样需要。
+# 所以只改 PKG_VERSION + PKG_HASH 即可，补丁交给 feeds 原生那份。
 # ------------------------------------------------------------
 ZT_DIR="${SRC_DIR}/feeds/packages/net/zerotier"
-if pin_pkg "${ZT_DIR}/Makefile" "${ZEROTIER_VER}" "${ZEROTIER_HASH}" zerotier; then
-	rm -f "${ZT_DIR}/patches/0003-fix-compilation-for-arm_cortex-a7-neon.patch"
-	if [ -f "${BOOT_DIR}/patches/zerotier/0006-add-support-for-miniupnpc-2.2.8.patch" ]; then
-		cp -f "${BOOT_DIR}/patches/zerotier/0006-add-support-for-miniupnpc-2.2.8.patch" \
-			"${ZT_DIR}/patches/0006-add-support-for-miniupnpc-2.2.8.patch"
-		echo "  OK   zerotier 补丁已换成 1.14.2 适配版"
-	else
-		echo "  [缺失] patches/zerotier/0006-*.patch"
-		FAIL=1
-	fi
-else
-	FAIL=1
-fi
+pin_pkg "${ZT_DIR}/Makefile" "${ZEROTIER_VER}" "${ZEROTIER_HASH}" zerotier || FAIL=1
 
 # ------------------------------------------------------------
 # lucky：版本由 diy.sh 里的 feed 提交固定，这里只做校验

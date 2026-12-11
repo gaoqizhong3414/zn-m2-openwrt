@@ -83,7 +83,7 @@ if [ ! -f "${MANIFEST}" ]; then
 	check "manifest 存在" fail "未找到 build.manifest"
 else
 	check "manifest 存在" ok
-	for spec in "sing-box:1.12.25" "lucky:2.27.2" "zerotier:1.14.2"; do
+	for spec in "sing-box:1.12.25" "lucky:2.27.2" "zerotier:1.16.0"; do
 		name="${spec%%:*}"
 		want="${spec##*:}"
 		got="$(awk -v n="${name}" '$1==n{print $3; exit}' "${MANIFEST}")"

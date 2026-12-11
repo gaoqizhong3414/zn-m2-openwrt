@@ -78,7 +78,7 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 | homeproxy | **26.328.11195~289da3f** | LuCI feed 固定到 `4b4ebd8`，沿用真机验证过的组合 |
 | sing-box（homeproxy 内核） | **1.12.25** | **不能升 1.13**：该 homeproxy 仍生成旧 `sniff` 字段，1.13 会拒绝配置并导致服务无法启动 |
 | lucky | **2.27.2** | 3.x 内核更大更吃内存；lucky feed 固定到 `c173056`，LuCI 也一起回退 |
-| zerotier | **1.14.2** | 采用较轻的旧稳定线，补丁已适配（见下） |
+| zerotier | **1.16.0** | 1.14.2 实测 zt 网络 OK 但外网访问不通，换 1.16.0；feeds 原生补丁直接适用 |
 | UPnP / miniupnpd | **2.3.9-r2** | 随 packages feed `edfb777` 固定，不自动升级 |
 | cpufreq | 随源码 `5bf2083` 固定 | 默认 `schedutil`，不超频 |
 
@@ -88,9 +88,9 @@ IPQ6000 的价值全在 **NSS**：拨号/转发/NAT 由专用协处理器处理�
 两个坑已经在脚本里处理掉：
 
 - 改 `PKG_VERSION` 必须同时改 `PKG_HASH`，否则源码包校验失败直接中断；
-- zerotier 1.14.2 与 feed 里为 1.16 写的补丁不兼容：`0003` 只针对 32 位 ARM 的 NEON，aarch64 用不到（删除）；
-  `0006` 是 miniupnpc 2.2.8 的 `UPNP_GetValidIGD` 新签名适配，已按 1.14.2 的源码格式重写
-  （`patches/zerotier/`）。
+- zerotier 换回 1.16.0 后，feed 自带的 `0001~0006` 补丁全部适用：`0003` 把 `__ARM_NEON`
+  判断改成 `__aarch64__`（**专修 aarch64 的 NEON 识别**，必须保留）、`0006` 适配 miniupnpc 2.2.8。
+  不再需要像 1.14.2 那样删 0003 / 重写 0006。
 
 编译完成后，`整理产物` 会打印成品 manifest 里这几个包的真实版本，并随 Release 一起上传
 `build.manifest`——装到机器上再 `apk list` 也能对上，不存在"以为降了其实没降"。
@@ -349,7 +349,8 @@ files/                           # 直接叠加进固件的文件（主机名/�
 | 静态验证 | `TEST-REPORT.txt`：**27 项全部 PASS**，含 55MB `q6_region` 已删、Q6 remoteproc 已关、`CONFIG_SCSI/USB_SUPPORT/MMC` 均关闭、ath11k/wpad/usb3 未安装、**sing-box 1.12.25 与 homeproxy 兼容** |
 | 构建耗时 | **50 分钟**（上游源码前进到 `5bf2083`，全量重编；不含上游更新的轮次约 43 分钟） |
 
-成品 `build.manifest` 里的实际版本（`apk list` 可核对）：
+成品 `build.manifest` 里的实际版本（`apk list` 可核对；下列为 -18 的记录，
+zerotier 已在后续版换为 1.16.0）：
 
 ```
 sing-box           1.12.25-r1
