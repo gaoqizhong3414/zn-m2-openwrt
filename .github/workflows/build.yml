@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       source_commit:
-        description: '源码 commit；默认是已通过真机验证的 5bf2083，升级前请单独测试'
+        description: '源码 commit；默认 7c3dc56（内核 6.12.118，实测网络与 zerotier 正常）'
         required: true
-        default: '5bf208336d6031b376f0353e1c137b9201f59a7d'
+        default: '7c3dc56aa4f38c9b7cda3b92878c1aece6fc8319'
       create_release:
         description: '构建成功后发布到 Releases'
         type: boolean
@@ -40,7 +40,9 @@ env:
   SOURCE_REPO: https://github.com/LiBwrt/LibWrt.git
   SOURCE_BRANCH: 25.12-nss
   # push 触发时 inputs.source_commit 为空，这里回退到已验证的稳定提交。
-  SOURCE_COMMIT: ${{ inputs.source_commit || '5bf208336d6031b376f0353e1c137b9201f59a7d' }}
+  # 7c3dc56 = 内核 6.12.118：实测 LAN / zerotier / 外网访问管理界面都正常。
+  # 5bf2083 = 内核 6.12.120：实测 LAN 拿不到 IP、zerotier 外网访问不通，已弃用。
+  SOURCE_COMMIT: ${{ inputs.source_commit || '7c3dc56aa4f38c9b7cda3b92878c1aece6fc8319' }}
   CONFIG_FILE: configs/zn-m2-512m.config
   DEVICE_PREFIX: qualcommax/ipq60xx
 
