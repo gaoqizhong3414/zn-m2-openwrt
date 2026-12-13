@@ -205,11 +205,40 @@ else
 fi
 
 echo | tee -a "${REPORT}"
+echo "## 7. 关键运行时文件" | tee -a "${REPORT}"
+# 教训：zerotier 一度 ONLINE / listnetworks=OK / 拿到 IP，但外网访问管理界面始终
+# 不通 —— 根因是 feeds 锁定的包里还没有这套 fw4 放行脚本，固件里只有二进制、
+# 没有任何放行逻辑（nft 里一条 zt 规则都没有）。
+# 这些文件由本仓库 files/ overlay 提供，必须在 rootfs 里、可执行文件还要有 +x。
+for spec in \
+	"usr/bin/zerotier-fw4:exec:zerotier-fw4" \
+	"etc/hotplug.d/net/30-zerotier:exec:30-zerotier-hotplug" \
+	"etc/uci-defaults/81-zt-firewall:file:81-zt-firewall"; do
+	rpath="${spec%%:*}"
+	rrem="${spec#*:}"
+	rkind="${rrem%%:*}"
+	rname="${rrem##*:}"
+	if [ "${rkind}" = "exec" ]; then
+		if [ -x "${ROOTFS}/${rpath}" ]; then
+			check "${rname}" ok
+		else
+			check "${rname}" fail "rootfs 缺失或不可执行"
+		fi
+	else
+		if [ -f "${ROOTFS}/${rpath}" ]; then
+			check "${rname}" ok
+		else
+			check "${rname}" fail "rootfs 缺失"
+		fi
+	fi
+done
+
+echo | tee -a "${REPORT}"
 if [ "${FAIL}" -eq 0 ]; then
 	echo "结论: 全部静态检查通过。" | tee -a "${REPORT}"
 	echo "运行时性能/稳定性请在设备上执行: znm2-selftest quick / znm2-selftest soak 60" | tee -a "${REPORT}"
 else
-	echo "结论: 存在失败项（仅记录，不阻塞发布），请核对上面的输出。" | tee -a "${REPORT}"
+	echo "结论: 存在失败项，发布会中止（build.yml 遇到任何 [FAIL] 都会 exit 1）。" | tee -a "${REPORT}"
 fi
 
 # 静态验证是辅助手段：编译已经成功，缺项写进报告供人工核对即可，
